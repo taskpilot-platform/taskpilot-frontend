@@ -65,13 +65,17 @@ export function startMeetingCapture(
   draft: MeetingRecordingRecord,
   callbacks: { onFinalizing: () => void; onSizeWarning: () => void; onStorageError: () => void }
 ) {
-  const mimeType = ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]
-    .find((type) => MediaRecorder.isTypeSupported(type));
+  const mimeType = [
+    "video/webm;codecs=vp9,opus",
+    "video/webm;codecs=vp8,opus",
+    "video/webm",
+    "video/mp4",
+  ].find((type) => MediaRecorder.isTypeSupported(type));
   if (!mimeType) throw new Error("No supported video recording format");
 
   const recorder = new MediaRecorder(input.stream, {
     mimeType,
-    videoBitsPerSecond: 1_000_000,
+    videoBitsPerSecond: 2_500_000,
     audioBitsPerSecond: 128_000,
   });
   draft.mimeType = (recorder.mimeType || mimeType).split(";", 1)[0];
