@@ -434,6 +434,10 @@ export function LiveMeetingRoom({
           adaptiveStream: true,
           dynacast: true,
           videoCaptureDefaults: { resolution: VideoPresets.h720.resolution },
+          publishDefaults: {
+            screenShareEncoding: { maxBitrate: 3_000_000, maxFramerate: 30 },
+            screenShareSimulcastLayers: [],
+          },
         });
         joinedRoom = room;
         roomRef.current = room;
@@ -732,7 +736,9 @@ export function LiveMeetingRoom({
     try {
       if (screenStream && captureRef.current) void captureRef.current.stop();
       const publication = await room.localParticipant.setScreenShareEnabled(!isScreenSharing, {
-        audio: true, resolution: { width: 1280, height: 720, frameRate: 30 },
+        audio: true,
+        resolution: { width: 1920, height: 1080, frameRate: 30 },
+        contentHint: "detail",
       });
       if (roomRef.current !== room) return;
       const video = publication?.track?.mediaStreamTrack;
