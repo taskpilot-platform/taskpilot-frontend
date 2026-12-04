@@ -48,37 +48,58 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
   const activeRoomIdRef = useRef(room.id);
   const roomEpochRef = useRef(0);
   const messageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const onRoomActivityRef = useRef(onRoomActivity);
   activeRoomIdRef.current = room.id;
+  onRoomActivityRef.current = onRoomActivity;
 
   const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
     messagesEndRef.current?.scrollIntoView?.({ behavior });
   };
 
-  const fetchHistory = useCallback(async () => {
-    const targetRoomId = room.id;
-    const targetEpoch = roomEpochRef.current;
-    setIsLoading(true);
-    try {
-      const res = await teamChatService.getMessages(targetRoomId, 0, 50);
-      if (activeRoomIdRef.current !== targetRoomId || roomEpochRef.current !== targetEpoch) return;
-      const items = (res.data?.content || []).slice().reverse();
-      setMessages(items);
-      setError(null);
-      if (items.length > 0) {
-        const last = items[items.length - 1];
-        void teamChatService.markRead(targetRoomId, last.id).catch(() => undefined);
+  const fetchHistory = useCallback(
+    async (silent = false) => {
+      const targetRoomId = room.id;
+      const targetEpoch = roomEpochRef.current;
+      if (!silent) {
+        setIsLoading(true);
       }
-      setTimeout(() => scrollToBottom("auto"), 50);
-    } catch (err) {
-      if (activeRoomIdRef.current === targetRoomId && roomEpochRef.current === targetEpoch) {
-        setError(getApiErrorMessage(err) || "Không thể tải tin nhắn nhóm");
+      try {
+        const res = await teamChatService.getMessages(targetRoomId, 0, 50);
+        if (activeRoomIdRef.current !== targetRoomId || roomEpochRef.current !== targetEpoch) return;
+        const items = (res.data?.content || []).slice().reverse();
+
+        let hasNewLastMessage = false;
+        setMessages((prev) => {
+          const prevLastId = prev.length > 0 ? prev[prev.length - 1].id : null;
+          const nextLastId = items.length > 0 ? items[items.length - 1].id : null;
+          hasNewLastMessage = nextLastId !== null && nextLastId !== prevLastId;
+          return items;
+        });
+
+        if (!silent) {
+          setError(null);
+        }
+
+        if (items.length > 0 && (!silent || hasNewLastMessage)) {
+          const last = items[items.length - 1];
+          if (silent && hasNewLastMessage) {
+            onRoomActivityRef.current?.(targetRoomId, last.content, last.createdAt);
+          }
+          void teamChatService.markRead(targetRoomId, last.id).catch(() => undefined);
+          setTimeout(() => scrollToBottom(silent ? "smooth" : "auto"), 50);
+        }
+      } catch (err) {
+        if (!silent && activeRoomIdRef.current === targetRoomId && roomEpochRef.current === targetEpoch) {
+          setError(getApiErrorMessage(err) || "Không thể tải tin nhắn nhóm");
+        }
+      } finally {
+        if (!silent && activeRoomIdRef.current === targetRoomId && roomEpochRef.current === targetEpoch) {
+          setIsLoading(false);
+        }
       }
-    } finally {
-      if (activeRoomIdRef.current === targetRoomId && roomEpochRef.current === targetEpoch) {
-        setIsLoading(false);
-      }
-    }
-  }, [room.id]);
+    },
+    [room.id]
+  );
 
   useEffect(() => {
     roomEpochRef.current += 1;
@@ -87,7 +108,7 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
     setReplyingTo(null);
     setError(null);
     setIsConnected(false);
-    void fetchHistory();
+    void fetchHistory(false);
     return () => {
       roomEpochRef.current += 1;
     };
@@ -123,7 +144,7 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
         });
 
         if (event.eventType === "MESSAGE") {
-          onRoomActivity?.(targetRoomId, incoming.content, incoming.createdAt);
+          onRoomActivityRef.current?.(targetRoomId, incoming.content, incoming.createdAt);
           void teamChatService.markRead(targetRoomId, incoming.id).catch(() => undefined);
           setTimeout(() => scrollToBottom("smooth"), 50);
         }
@@ -137,7 +158,7 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
         getToken: () => authStorage.getAccessToken() ?? useAuthStore.getState().accessToken,
         onReconnect: () => {
           if (!disposed && activeRoomIdRef.current === targetRoomId && roomEpochRef.current === targetEpoch) {
-            void fetchHistory();
+            void fetchHistory(true);
           }
         },
       }
@@ -147,7 +168,23 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
       disposed = true;
       void client.deactivate();
     };
-  }, [room.id, token, fetchHistory, onRoomActivity]);
+  }, [room.id, token, fetchHistory]);
+
+  // Fallback silent sync whenever WebSocket STOMP is connecting or temporarily disconnected
+  useEffect(() => {
+    if (!token || isConnected) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      void fetchHistory(true);
+    }, 2500);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [token, isConnected, fetchHistory]);
 
   const handleInsertEmoji = (emoji: string) => {
     const el = inputRef.current;
@@ -189,7 +226,7 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
           if (prev.some((m) => m.id === sent.id)) return prev;
           return [...prev, sent];
         });
-        onRoomActivity?.(targetRoomId, sent.content, sent.createdAt);
+        onRoomActivityRef.current?.(targetRoomId, sent.content, sent.createdAt);
       }
       setInputValue("");
       setReplyingTo(null);
