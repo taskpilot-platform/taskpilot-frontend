@@ -92,7 +92,7 @@ export const ProjectFilesTab: React.FC<ProjectFilesTabProps> = ({
     try {
       await projectFilesService.uploadFile(projectId, selectedFile);
       e.target.value = "";
-      void fetchFiles();
+      await fetchFiles();
     } catch (err: unknown) {
       const msg = getApiErrorMessage(err) || "Upload failed";
       setError(msg);

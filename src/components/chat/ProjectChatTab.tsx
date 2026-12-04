@@ -132,6 +132,7 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
   const [isConnected, setIsConnected] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const [sendingStatus, setSendingStatus] = useState<string | null>(null);
   const [accessRevoked, setAccessRevoked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
@@ -144,6 +145,36 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
   activeProjectIdRef.current = projectId;
   const projectEpochRef = useRef(0);
   const requestSeqRef = useRef(0);
+  const isConnectedRef = useRef(isConnected);
+  isConnectedRef.current = isConnected;
+  const stompConfirmedIdsRef = useRef<Set<number>>(new Set());
+  const stompWaitersRef = useRef<Map<number, (confirmed: boolean) => void>>(new Map());
+
+  const waitForStompBroadcast = useCallback((messageId: number, timeoutMs = 3500): Promise<boolean> => {
+    if (stompConfirmedIdsRef.current.has(messageId)) {
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      const prevWaiter = stompWaitersRef.current.get(messageId);
+      if (prevWaiter) {
+        prevWaiter(false);
+      }
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        stompWaitersRef.current.delete(messageId);
+        resolve(false);
+      }, timeoutMs);
+      stompWaitersRef.current.set(messageId, (confirmed: boolean) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        stompWaitersRef.current.delete(messageId);
+        resolve(confirmed);
+      });
+    });
+  }, []);
 
   useEffect(() => {
     if (!pendingFile || !pendingFile.type.startsWith("image/")) {
@@ -246,6 +277,11 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
     let cancelled = false;
     projectEpochRef.current += 1;
     requestSeqRef.current += 1;
+    stompConfirmedIdsRef.current.clear();
+    for (const waiter of stompWaitersRef.current.values()) {
+      waiter(false);
+    }
+    stompWaitersRef.current.clear();
     setMessages([]);
     setInputValue("");
     setPendingFile(null);
@@ -254,11 +290,16 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
     setError(null);
     setIsConnected(false);
     setIsSending(false);
+    setSendingStatus(null);
     setAccessRevoked(false);
     void fetchHistory(() => cancelled);
     return () => {
       cancelled = true;
       projectEpochRef.current += 1;
+      for (const waiter of stompWaitersRef.current.values()) {
+        waiter(false);
+      }
+      stompWaitersRef.current.clear();
     };
   }, [fetchHistory]);
 
@@ -283,6 +324,11 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
           projectEpochRef.current !== targetEpoch
         ) {
           return;
+        }
+        stompConfirmedIdsRef.current.add(incomingMessage.id);
+        const waiter = stompWaitersRef.current.get(incomingMessage.id);
+        if (waiter) {
+          waiter(true);
         }
         setMessages((prev) => {
           // Avoid duplicate messages if already present
@@ -354,7 +400,7 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
         return;
       }
       void fetchHistory(() => cancelled, true);
-    }, 2500);
+    }, 1500);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
@@ -407,6 +453,14 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
     const targetProjectId = projectId;
     const targetEpoch = projectEpochRef.current;
     setIsSending(true);
+    setSendingStatus(
+      pendingFile
+        ? t("chat.uploading_attachment", { defaultValue: "Đang tải tệp lên máy chủ..." })
+        : t("chat.sending_sync", { defaultValue: "Đang gửi & xác nhận đồng bộ..." })
+    );
+    setError(null);
+    setTimeout(() => scrollToBottom("smooth"), 30);
+
     try {
       let uploadedFileId: number | undefined;
       if (pendingFile) {
@@ -424,6 +478,7 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
         uploadedFileId = uploadRes.data?.id;
       }
 
+      setSendingStatus(t("chat.sending_sync", { defaultValue: "Đang gửi & xác nhận đồng bộ..." }));
       const baseBody = rawText || pendingFile?.name || "";
       const finalContent = replyingTo
         ? `> ↩ **${replyingTo.senderName}**: ${parseQuotedMessageContent(replyingTo.content).body.replace(/\s+/g, " ").slice(0, 120)}\n---\n${baseBody}`
@@ -440,17 +495,54 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
       ) {
         return;
       }
-      if (res.data) {
-        // If not already received via WebSocket, append
-        setMessages((prev) => {
-          if (prev.some((m) => m.id === res.data.id)) return prev;
-          return [...prev, res.data];
-        });
-        setInputValue("");
-        setPendingFile(null);
-        setReplyingTo(null);
-        setTimeout(() => scrollToBottom("smooth"), 50);
+      if (!res.data) {
+        setError("Failed to send message");
+        return;
       }
+
+      const sent = res.data;
+      if (isConnectedRef.current) {
+        setSendingStatus(
+          t("chat.waiting_delivery", { defaultValue: "Đang chờ xác nhận đồng bộ thời gian thực..." })
+        );
+        const stompConfirmed = await waitForStompBroadcast(sent.id, 3500);
+        if (
+          activeProjectIdRef.current !== targetProjectId ||
+          projectEpochRef.current !== targetEpoch
+        ) {
+          return;
+        }
+        if (!stompConfirmed) {
+          const verifyRes = await projectChatService.getMessages(targetProjectId, 0, 50);
+          if (
+            activeProjectIdRef.current !== targetProjectId ||
+            projectEpochRef.current !== targetEpoch
+          ) {
+            return;
+          }
+          const verifiedItems = verifyRes.data?.content ? [...verifyRes.data.content].reverse() : [];
+          if (!verifiedItems.some((m) => m.id === sent.id)) {
+            setError("Tin nhắn chưa được xác nhận đồng bộ trên kênh dự án. Vui lòng thử lại.");
+            return;
+          }
+          setMessages(verifiedItems);
+        } else {
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === sent.id)) return prev;
+            return [...prev, sent];
+          });
+        }
+      } else {
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === sent.id)) return prev;
+          return [...prev, sent];
+        });
+      }
+
+      setInputValue("");
+      setPendingFile(null);
+      setReplyingTo(null);
+      setTimeout(() => scrollToBottom("smooth"), 50);
     } catch (err: unknown) {
       if (
         activeProjectIdRef.current !== targetProjectId ||
@@ -466,6 +558,7 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
         projectEpochRef.current === targetEpoch
       ) {
         setIsSending(false);
+        setSendingStatus(null);
       }
     }
   };
@@ -653,6 +746,17 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
                 </div>
               );
             })
+          )}
+          {isSending && sendingStatus && (
+            <div className="flex justify-end" data-testid="project-msg-sending-indicator">
+              <div className="inline-flex items-center gap-2 rounded-xl rounded-tr-xs border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-primary shadow-xs">
+                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                <span>
+                  {sendingStatus}
+                  {pendingFile ? ` (${pendingFile.name})` : ""}
+                </span>
+              </div>
+            </div>
           )}
           <div ref={messagesEndRef} />
         </CardContent>
