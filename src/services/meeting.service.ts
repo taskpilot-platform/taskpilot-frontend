@@ -6,10 +6,13 @@ import type {
   MeetingRecordingPlaybackResponse,
   MeetingRecordingDto,
   MeetingStatus,
+  MeetingSummaryDto,
   MeetingTokenResponse,
+  MeetingTranscriptDto,
   PresignRecordingUploadRequest,
   PresignRecordingUploadResponse,
   ProjectMeetingDto,
+  TranscriptSegmentInput,
 } from "@/types/meeting";
 
 const unwrap = <T>(r: any): T => {
@@ -300,4 +303,69 @@ export const meetingService = {
     api
       .get<ProjectMeetingDto[]>(`/v1/meetings/my`)
       .then(unwrap<ProjectMeetingDto[]>),
+
+  getTranscript: (projectId: number, meetingId: number): Promise<MeetingTranscriptDto> =>
+    api
+      .get<MeetingTranscriptDto>(`/v1/projects/${projectId}/meetings/${meetingId}/transcript`)
+      .then(unwrap<MeetingTranscriptDto>),
+
+  updateTranscript: (
+    projectId: number,
+    meetingId: number,
+    payload: { transcript?: string; notes?: string }
+  ): Promise<MeetingTranscriptDto> =>
+    api
+      .put<MeetingTranscriptDto>(`/v1/projects/${projectId}/meetings/${meetingId}/transcript`, payload)
+      .then(unwrap<MeetingTranscriptDto>),
+
+  appendTranscript: (
+    projectId: number,
+    meetingId: number,
+    payload: { segments?: TranscriptSegmentInput[]; rawText?: string }
+  ): Promise<MeetingTranscriptDto> =>
+    api
+      .post<MeetingTranscriptDto>(`/v1/projects/${projectId}/meetings/${meetingId}/transcript/append`, payload)
+      .then(unwrap<MeetingTranscriptDto>),
+
+  transcribeAudio: (
+    projectId: number,
+    meetingId: number,
+    options: { file?: File | Blob; fileName?: string; fileId?: number; language?: "vi" | "en" | "auto"; append?: boolean }
+  ): Promise<MeetingTranscriptDto> => {
+    const form = new FormData();
+    if (options.file) {
+      const name = options.fileName || (options.file instanceof File ? options.file.name : "meeting-audio.webm");
+      form.append("file", options.file, name);
+    }
+    const params = new URLSearchParams();
+    if (options.fileId != null) params.set("fileId", String(options.fileId));
+    if (options.language) params.set("language", options.language);
+    if (options.append) params.set("append", "true");
+    const qs = params.toString();
+    return api
+      .post<MeetingTranscriptDto>(
+        `/v1/projects/${projectId}/meetings/${meetingId}/transcript/transcribe${qs ? `?${qs}` : ""}`,
+        form,
+        { timeout: 120_000 }
+      )
+      .then(unwrap<MeetingTranscriptDto>);
+  },
+
+  summarizeMeeting: (
+    projectId: number,
+    meetingId: number,
+    options?: { sourceKind?: string; forceRegenerate?: boolean }
+  ): Promise<MeetingSummaryDto> => {
+    const params = new URLSearchParams();
+    if (options?.sourceKind) params.set("sourceKind", options.sourceKind);
+    if (options?.forceRegenerate) params.set("forceRegenerate", "true");
+    const qs = params.toString();
+    return api
+      .post<MeetingSummaryDto>(
+        `/v1/projects/${projectId}/meetings/${meetingId}/ai-summary${qs ? `?${qs}` : ""}`,
+        undefined,
+        { timeout: 60_000 }
+      )
+      .then(unwrap<MeetingSummaryDto>);
+  },
 };

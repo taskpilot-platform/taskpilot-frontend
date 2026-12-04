@@ -27,10 +27,13 @@ import {
 import { ProjectChatTab } from "@/components/chat/ProjectChatTab";
 import { CustomGroupChatView } from "@/components/chat/CustomGroupChatView";
 import { CreateGroupChatModal } from "@/components/chat/CreateGroupChatModal";
+import { TeamRoomChatView } from "@/components/chat/TeamRoomChatView";
+import { CreateTeamRoomModal } from "@/components/chat/CreateTeamRoomModal";
 import { ProjectFilesTab } from "@/components/files/ProjectFilesTab";
 import { ProjectMeetingsTab } from "@/components/meetings/ProjectMeetingsTab";
 import { projectService } from "@/services/project.service";
 import { profileService } from "@/services/profile.service";
+import { teamChatService } from "@/services/team-chat.service";
 import { projectStorage } from "@/lib/storage";
 import { isCustomChatDemoEnabled } from "@/lib/features";
 import { useAuthStore } from "@/stores/auth.store";
@@ -38,10 +41,11 @@ import {
   customChatStorage,
   type CustomGroupChat,
 } from "@/lib/custom-chat-storage";
+import type { TeamChatRoomDto } from "@/types/collab";
 import type { MyProject } from "@/types/project";
 import type { UserProfile } from "@/types/user";
 
-type ConversationType = "PROJECT" | "GROUP";
+type ConversationType = "PROJECT" | "GROUP" | "TEAM_ROOM";
 type ChatViewTab = "chat" | "files" | "meetings";
 type FilterType = "ALL" | "CHANNELS" | "GROUPS";
 
@@ -64,13 +68,15 @@ export default function GlobalChatPage() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
 
-  // Projects & Custom Groups state
+  // Projects, Persistent DB Team Rooms & optional local Custom Groups state
   const [projects, setProjects] = useState<MyProject[]>([]);
+  const [teamRooms, setTeamRooms] = useState<TeamChatRoomDto[]>([]);
   const [customGroups, setCustomGroups] = useState<CustomGroupChat[]>([]);
 
   // Active Selection State
   const [activeType, setActiveType] = useState<ConversationType>("PROJECT");
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
+  const [selectedTeamRoomId, setSelectedTeamRoomId] = useState<number | null>(null);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ChatViewTab>("chat");
 
@@ -80,6 +86,7 @@ export default function GlobalChatPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isMobileChannelListOpen, setIsMobileChannelListOpen] = useState(false);
   const [isCreateGroupOpen, setIsCreateGroupOpen] = useState(false);
+  const [isCreateTeamRoomOpen, setIsCreateTeamRoomOpen] = useState(false);
   const [isMembersModalOpen, setIsMembersModalOpen] = useState(false);
 
   const sessionKey = authUserId
@@ -100,12 +107,15 @@ export default function GlobalChatPage() {
       setProfile(null);
       setCurrentUserId(null);
       setProjects([]);
+      setTeamRooms([]);
       setCustomGroups([]);
       setActiveType("PROJECT");
       setSelectedProjectId(null);
+      setSelectedTeamRoomId(null);
       setSelectedGroupId(null);
       setSearchQuery("");
       setIsCreateGroupOpen(false);
+      setIsCreateTeamRoomOpen(false);
       setIsMembersModalOpen(false);
       setIsMobileChannelListOpen(false);
       setIsLoading(false);
@@ -123,17 +133,25 @@ export default function GlobalChatPage() {
         setProfile(null);
         setCurrentUserId(null);
         setProjects([]);
+        setTeamRooms([]);
         setCustomGroups([]);
         setSelectedProjectId(null);
+        setSelectedTeamRoomId(null);
         setSelectedGroupId(null);
         setIsCreateGroupOpen(false);
+        setIsCreateTeamRoomOpen(false);
         setIsMembersModalOpen(false);
       }
 
       try {
-        const [profileRes, projectsRes] = await Promise.all([
+        const listRoomsFn =
+          typeof teamChatService?.listRooms === "function"
+            ? teamChatService.listRooms().catch(() => ({ data: [] }))
+            : Promise.resolve({ data: [] });
+        const [profileRes, projectsRes, roomsRes] = await Promise.all([
           profileService.getMe().catch(() => null),
           projectService.getMyProjects(0, 50).catch(() => ({ data: { content: [] } })),
+          listRoomsFn,
         ]);
 
         if (!isMounted || seq !== loadSeqRef.current) return;
@@ -154,6 +172,10 @@ export default function GlobalChatPage() {
           [];
 
         setProjects(projectList);
+        const roomList: TeamChatRoomDto[] = Array.isArray((roomsRes as any)?.data)
+          ? (roomsRes as any).data
+          : [];
+        setTeamRooms(roomList);
 
         if (customChatEnabled && uId) {
           setCustomGroups(customChatStorage.getGroups(uId));
@@ -178,6 +200,17 @@ export default function GlobalChatPage() {
   useEffect(() => {
     if (isLoading) return;
 
+    const queryRoom = searchParams.get("room");
+    const parsedRoomId = queryRoom ? Number.parseInt(queryRoom, 10) : NaN;
+    if (Number.isFinite(parsedRoomId) && teamRooms.some((r) => r.id === parsedRoomId)) {
+      setActiveType("TEAM_ROOM");
+      setSelectedTeamRoomId(parsedRoomId);
+      setSelectedProjectId(null);
+      setSelectedGroupId(null);
+      setIsMobileChannelListOpen(false);
+      return;
+    }
+
     const queryGroup = customChatEnabled ? searchParams.get("group") : null;
     if (
       customChatEnabled &&
@@ -187,6 +220,7 @@ export default function GlobalChatPage() {
       setActiveType("GROUP");
       setSelectedGroupId(queryGroup);
       setSelectedProjectId(null);
+      setSelectedTeamRoomId(null);
       setIsMobileChannelListOpen(false);
       return;
     }
@@ -201,6 +235,7 @@ export default function GlobalChatPage() {
       setActiveType("PROJECT");
       setSelectedProjectId(parsedQueryId);
       setSelectedGroupId(null);
+      setSelectedTeamRoomId(null);
       projectStorage.setLastProjectId(parsedQueryId);
       setIsMobileChannelListOpen(false);
       return;
@@ -211,12 +246,22 @@ export default function GlobalChatPage() {
       setActiveType("PROJECT");
       setSelectedProjectId(storedId);
       setSelectedGroupId(null);
+      setSelectedTeamRoomId(null);
       return;
     }
 
     if (projects.length > 0) {
       setActiveType("PROJECT");
       setSelectedProjectId(projects[0].id);
+      setSelectedGroupId(null);
+      setSelectedTeamRoomId(null);
+      return;
+    }
+
+    if (teamRooms.length > 0) {
+      setActiveType("TEAM_ROOM");
+      setSelectedTeamRoomId(teamRooms[0].id);
+      setSelectedProjectId(null);
       setSelectedGroupId(null);
       return;
     }
@@ -225,17 +270,20 @@ export default function GlobalChatPage() {
       setActiveType("GROUP");
       setSelectedGroupId(customGroups[0].id);
       setSelectedProjectId(null);
+      setSelectedTeamRoomId(null);
       return;
     }
 
     setActiveType("PROJECT");
     setSelectedProjectId(null);
+    setSelectedTeamRoomId(null);
     setSelectedGroupId(null);
   }, [
     isLoading,
     routeProjectId,
     searchParams,
     projects,
+    teamRooms,
     customGroups,
     customChatEnabled,
   ]);
@@ -244,6 +292,7 @@ export default function GlobalChatPage() {
   const handleSelectProject = (id: number) => {
     setActiveType("PROJECT");
     setSelectedProjectId(id);
+    setSelectedTeamRoomId(null);
     setSelectedGroupId(null);
     projectStorage.setLastProjectId(id);
     setIsMobileChannelListOpen(false);
@@ -254,11 +303,32 @@ export default function GlobalChatPage() {
     }
   };
 
+  const handleSelectTeamRoom = (roomId: number) => {
+    setActiveType("TEAM_ROOM");
+    setSelectedTeamRoomId(roomId);
+    setSelectedProjectId(null);
+    setSelectedGroupId(null);
+    setActiveTab("chat");
+    setTeamRooms((prev) => prev.map((r) => (r.id === roomId ? { ...r, unreadCount: 0 } : r)));
+    setIsMobileChannelListOpen(false);
+    if (routeProjectId) {
+      navigate(`/chat?room=${roomId}`);
+    } else {
+      setSearchParams({ room: String(roomId) });
+    }
+  };
+
+  const handleTeamRoomCreated = (newRoom: TeamChatRoomDto) => {
+    setTeamRooms((prev) => [newRoom, ...prev.filter((r) => r.id !== newRoom.id)]);
+    handleSelectTeamRoom(newRoom.id);
+  };
+
   const handleSelectGroup = (id: string) => {
     if (!customChatEnabled) return;
     setActiveType("GROUP");
     setSelectedGroupId(id);
     setSelectedProjectId(null);
+    setSelectedTeamRoomId(null);
     setIsMobileChannelListOpen(false);
     if (routeProjectId) {
       navigate(`/chat?group=${encodeURIComponent(id)}`);
@@ -273,6 +343,7 @@ export default function GlobalChatPage() {
     setActiveType("GROUP");
     setSelectedGroupId(newGroup.id);
     setSelectedProjectId(null);
+    setSelectedTeamRoomId(null);
     if (routeProjectId) {
       navigate(`/chat?group=${encodeURIComponent(newGroup.id)}`);
     } else {
@@ -286,6 +357,11 @@ export default function GlobalChatPage() {
       ? projects.find((p) => p.id === selectedProjectId) || null
       : null;
 
+  const selectedTeamRoom =
+    activeType === "TEAM_ROOM"
+      ? teamRooms.find((r) => r.id === selectedTeamRoomId) || null
+      : null;
+
   const selectedGroup =
     customChatEnabled && activeType === "GROUP"
       ? customGroups.find((g) => g.id === selectedGroupId) || null
@@ -294,6 +370,10 @@ export default function GlobalChatPage() {
   // Filtering
   const filteredProjects = projects.filter((p) =>
     p.name.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const filteredTeamRooms = teamRooms.filter((r) =>
+    r.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   const filteredGroups = customChatEnabled
@@ -327,7 +407,7 @@ export default function GlobalChatPage() {
     );
   }
 
-  if (projects.length === 0 && (!customChatEnabled || customGroups.length === 0)) {
+  if (projects.length === 0 && teamRooms.length === 0 && (!customChatEnabled || customGroups.length === 0)) {
     return (
       <div className="p-3 sm:p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col flex-1 min-h-[500px]" data-testid="global-chat-empty">
         <div className="flex flex-col flex-1 items-center justify-center p-8 text-center rounded-2xl border border-border/80 bg-card/75 backdrop-blur-md shadow-sm">
@@ -343,10 +423,16 @@ export default function GlobalChatPage() {
             })}
           </p>
           <div className="flex items-center gap-3">
-            {customChatEnabled && currentUserId && (
-              <Button onClick={() => setIsCreateGroupOpen(true)} className="gap-2" data-testid="btn-open-create-group">
+            {currentUserId && (
+              <Button onClick={() => setIsCreateTeamRoomOpen(true)} className="gap-2" data-testid="btn-open-create-team-room">
                 <Plus className="h-4 w-4" />
                 <span>{t("chat.new_group_btn", { defaultValue: "Tạo nhóm mới" })}</span>
+              </Button>
+            )}
+            {customChatEnabled && currentUserId && (
+              <Button variant="outline" onClick={() => setIsCreateGroupOpen(true)} className="gap-2" data-testid="btn-open-create-group">
+                <Plus className="h-4 w-4" />
+                <span>Demo Local Group</span>
               </Button>
             )}
             <Button variant="outline" onClick={() => navigate("/projects")} className="gap-2">
@@ -355,6 +441,13 @@ export default function GlobalChatPage() {
             </Button>
           </div>
         </div>
+
+        <CreateTeamRoomModal
+          isOpen={isCreateTeamRoomOpen}
+          onClose={() => setIsCreateTeamRoomOpen(false)}
+          onCreated={handleTeamRoomCreated}
+          currentUserId={currentUserId}
+        />
 
         {customChatEnabled && (
           <CreateGroupChatModal
@@ -402,17 +495,29 @@ export default function GlobalChatPage() {
             </div>
           </div>
 
-          {/* Action Header: Create Group (demo-only) & Filter */}
+          {/* Action Header: Create Persistent Group & Optional Demo */}
           <div className="flex items-center gap-2">
-            {customChatEnabled && currentUserId && (
+            {currentUserId && (
               <Button
                 size="sm"
-                onClick={() => setIsCreateGroupOpen(true)}
+                onClick={() => setIsCreateTeamRoomOpen(true)}
                 className="h-8 text-xs gap-1.5 font-medium shadow-xs"
-                data-testid="btn-open-create-group"
+                data-testid="btn-open-create-team-room"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{t("chat.new_group_btn", { defaultValue: "Tạo nhóm mới" })}</span>
+              </Button>
+            )}
+            {customChatEnabled && currentUserId && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setIsCreateGroupOpen(true)}
+                className="h-8 text-xs gap-1.5 font-medium"
+                data-testid="btn-open-create-group"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Demo Local</span>
               </Button>
             )}
 
@@ -425,7 +530,7 @@ export default function GlobalChatPage() {
               data-testid="toggle-mobile-channel-list-btn"
             >
               <Hash className="h-3.5 w-3.5 text-primary" />
-              <span>{projects.length + (customChatEnabled ? customGroups.length : 0)}</span>
+              <span>{projects.length + teamRooms.length + (customChatEnabled ? customGroups.length : 0)}</span>
             </Button>
           </div>
         </div>
@@ -456,8 +561,8 @@ export default function GlobalChatPage() {
                 />
               </div>
 
-              {/* Segmented Filter Buttons (only when local demo groups are enabled) */}
-              {customChatEnabled && (
+              {/* Segmented Filter Buttons (when groups exist or demo enabled) */}
+              {(teamRooms.length > 0 || customChatEnabled) && (
                 <div className="flex rounded-lg bg-muted/50 p-0.5 text-[11px] font-medium border border-border/40">
                   <button
                     type="button"
@@ -498,7 +603,69 @@ export default function GlobalChatPage() {
 
             {/* Conversation Items List */}
             <div className="flex-1 overflow-y-auto p-2 space-y-3">
-              {/* SECTION 1: NHÓM TRÒ CHUYỆN (CUSTOM GROUP CHATS - DEMO ONLY) */}
+              {/* SECTION 1A: NHÓM TRÒ CHUYỆN (PERSISTENT DB + STOMP) */}
+              {teamRooms.length > 0 && (filterType === "ALL" || filterType === "GROUPS") && (
+                <div className="space-y-1">
+                  <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+                    <span className="flex items-center gap-1.5">
+                      <Users className="h-3 w-3 text-primary" />
+                      {t("chat.group_chats_title", { defaultValue: "Nhóm trò chuyện" })}
+                    </span>
+                    <span className="text-[10px] bg-muted px-1.5 py-0.2 rounded-md font-normal">
+                      {filteredTeamRooms.length}
+                    </span>
+                  </div>
+
+                  {filteredTeamRooms.map((room) => {
+                    const isSelected = activeType === "TEAM_ROOM" && room.id === selectedTeamRoomId;
+                    return (
+                      <button
+                        key={room.id}
+                        type="button"
+                        onClick={() => handleSelectTeamRoom(room.id)}
+                        className={`w-full text-left flex items-center gap-2.5 p-2 rounded-xl text-xs transition-all ${
+                          isSelected
+                            ? "bg-primary text-primary-foreground shadow-sm font-medium"
+                            : "hover:bg-accent text-foreground"
+                        }`}
+                        data-testid={`team-room-item-${room.id}`}
+                      >
+                        <Avatar className="h-7 w-7 shrink-0 border border-current/20">
+                          <AvatarFallback
+                            className={`text-[10px] font-bold ${
+                              isSelected
+                                ? "bg-primary-foreground/20 text-primary-foreground"
+                                : "bg-primary/10 text-primary"
+                            }`}
+                          >
+                            {room.name.charAt(0).toUpperCase()}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="flex-1 truncate">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="truncate font-semibold">{room.name}</span>
+                            {room.unreadCount > 0 && !isSelected && (
+                              <span className="px-1.5 py-0.2 rounded-full bg-emerald-500 text-white text-[10px] font-bold shrink-0">
+                                {room.unreadCount}
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            className={`text-[10px] truncate ${
+                              isSelected ? "text-primary-foreground/80" : "text-muted-foreground"
+                            }`}
+                          >
+                            {room.lastMessage || `${room.members.length} thành viên`}
+                          </div>
+                        </div>
+                        {isSelected && <ArrowRight className="h-3 w-3 shrink-0 opacity-80" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* SECTION 1B: NHÓM TRÒ CHUYỆN (CUSTOM GROUP CHATS - DEMO ONLY) */}
               {customChatEnabled && (filterType === "ALL" || filterType === "GROUPS") && (
                 <div className="space-y-1">
                   <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
@@ -561,7 +728,7 @@ export default function GlobalChatPage() {
               )}
 
               {/* SECTION 2: KÊNH DỰ ÁN (PROJECT CHANNELS) */}
-              {(!customChatEnabled || filterType === "ALL" || filterType === "CHANNELS") && (
+              {((teamRooms.length === 0 && !customChatEnabled) || filterType === "ALL" || filterType === "CHANNELS") && (
                 <div className="space-y-1">
                   <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
                     <span className="flex items-center gap-1.5">
@@ -631,7 +798,7 @@ export default function GlobalChatPage() {
 
           {/* Right Main Content: MS Teams Unified Active Workspace */}
           <div className="flex-1 flex flex-col overflow-hidden bg-background/50 min-h-0" data-testid="global-chat-content">
-            {selectedProject || selectedGroup ? (
+            {selectedProject || selectedTeamRoom || selectedGroup ? (
               <div className="flex-1 flex flex-col h-full min-h-0 overflow-hidden">
                 {/* 1. MS Teams Single Clean Header Bar (Zero Russian-Doll Nesting!) */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 border-b border-border/60 bg-card/60 shrink-0">
@@ -640,6 +807,8 @@ export default function GlobalChatPage() {
                       <AvatarFallback className="rounded-xl text-xs font-bold bg-primary/10 text-primary">
                         {activeType === "PROJECT"
                           ? selectedProject?.name.charAt(0).toUpperCase()
+                          : activeType === "TEAM_ROOM"
+                          ? selectedTeamRoom?.name.charAt(0).toUpperCase()
                           : selectedGroup?.name.charAt(0).toUpperCase()}
                       </AvatarFallback>
                     </Avatar>
@@ -650,7 +819,11 @@ export default function GlobalChatPage() {
                           className="text-sm sm:text-base font-bold text-foreground truncate"
                           data-testid="active-channel-name"
                         >
-                          {activeType === "PROJECT" ? selectedProject?.name : selectedGroup?.name}
+                          {activeType === "PROJECT"
+                            ? selectedProject?.name
+                            : activeType === "TEAM_ROOM"
+                            ? selectedTeamRoom?.name
+                            : selectedGroup?.name}
                         </h2>
                         {activeType === "PROJECT" && (
                           <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal">
@@ -664,6 +837,8 @@ export default function GlobalChatPage() {
                             ? selectedProject?.myRole === "MANAGER"
                               ? t("projects.role_manager", { defaultValue: "Quản lý" })
                               : t("projects.role_member", { defaultValue: "Thành viên" })
+                            : activeType === "TEAM_ROOM"
+                            ? `${selectedTeamRoom?.members.length || 0} ${t("chat.members_count", { count: selectedTeamRoom?.members.length || 0 })}`
                             : `${selectedGroup?.members.length} ${t("chat.members_count", { count: selectedGroup?.members.length || 0 })}`}
                         </span>
                         <span>•</span>
@@ -729,6 +904,8 @@ export default function GlobalChatPage() {
                       <span className="hidden sm:inline">
                         {activeType === "GROUP"
                           ? selectedGroup?.members.length
+                          : activeType === "TEAM_ROOM"
+                          ? selectedTeamRoom?.members.length
                           : t("chat.members_drawer", { defaultValue: "Thành viên" })}
                       </span>
                     </Button>
@@ -791,6 +968,20 @@ export default function GlobalChatPage() {
                           currentUserId={currentUserId}
                           hideHeader={true}
                           embedded={true}
+                        />
+                      )}
+                      {activeType === "TEAM_ROOM" && selectedTeamRoom && (
+                        <TeamRoomChatView
+                          key={`team-room-${selectedTeamRoom.id}`}
+                          room={selectedTeamRoom}
+                          currentUserId={currentUserId}
+                          onRoomActivity={(rId, lastMessage, lastMessageAt) => {
+                            setTeamRooms((prev) =>
+                              prev.map((r) =>
+                                r.id === rId ? { ...r, lastMessage, lastMessageAt } : r
+                              )
+                            );
+                          }}
                         />
                       )}
                       {customChatEnabled && activeType === "GROUP" && selectedGroup && (
@@ -870,7 +1061,15 @@ export default function GlobalChatPage() {
         </div>
       </div>
 
-      {/* 3. Modal Tạo Nhóm Chat Mới (Demo-Only Custom Group Chat) */}
+      {/* 3A. Modal Tạo Nhóm Chat Persistent (DB + STOMP) */}
+      <CreateTeamRoomModal
+        isOpen={isCreateTeamRoomOpen}
+        onClose={() => setIsCreateTeamRoomOpen(false)}
+        onCreated={handleTeamRoomCreated}
+        currentUserId={currentUserId}
+      />
+
+      {/* 3B. Modal Tạo Nhóm Chat Mới (Demo-Only Custom Group Chat) */}
       {customChatEnabled && (
         <CreateGroupChatModal
           isOpen={isCreateGroupOpen}
@@ -891,18 +1090,42 @@ export default function GlobalChatPage() {
               <span>
                 {activeType === "PROJECT"
                   ? `${t("chat.channels_title", { defaultValue: "Kênh dự án" })}: ${selectedProject?.name}`
+                  : activeType === "TEAM_ROOM"
+                  ? `${t("chat.group_chats_title", { defaultValue: "Nhóm" })}: ${selectedTeamRoom?.name}`
                   : `${t("chat.group_chats_title", { defaultValue: "Nhóm" })}: ${selectedGroup?.name}`}
               </span>
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               {activeType === "PROJECT"
                 ? t("chat.project_members_desc", { defaultValue: "Thành viên dự án được phân quyền quản lý tự động." })
+                : activeType === "TEAM_ROOM"
+                ? `${selectedTeamRoom?.members.length || 0} ${t("chat.members_count", { count: selectedTeamRoom?.members.length || 0 })}`
                 : `${selectedGroup?.members.length} ${t("chat.members_count", { count: selectedGroup?.members.length || 0 })}`}
             </DialogDescription>
           </DialogHeader>
 
           <div className="p-4 max-h-72 overflow-y-auto divide-y divide-border/40">
-            {activeType === "GROUP" && selectedGroup ? (
+            {activeType === "TEAM_ROOM" && selectedTeamRoom ? (
+              selectedTeamRoom.members.map((m) => (
+                <div key={m.userId} className="flex items-center justify-between py-2.5 text-xs">
+                  <div className="flex items-center gap-2.5">
+                    <Avatar className="h-7 w-7 border border-border/60">
+                      <AvatarImage src={m.avatarUrl || undefined} />
+                      <AvatarFallback className="text-[10px] bg-primary/10 text-primary font-semibold">
+                        {m.fullName.charAt(0).toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div>
+                      <div className="font-medium text-foreground">{m.fullName}</div>
+                      {m.email && <div className="text-[10px] text-muted-foreground">{m.email}</div>}
+                    </div>
+                  </div>
+                  <Badge variant={m.role === "OWNER" ? "default" : "secondary"} className="text-[10px]">
+                    {m.role === "OWNER" ? "Trưởng nhóm" : "Thành viên"}
+                  </Badge>
+                </div>
+              ))
+            ) : activeType === "GROUP" && selectedGroup ? (
               selectedGroup.members.map((m) => (
                 <div key={m.id} className="flex items-center justify-between py-2.5 text-xs">
                   <div className="flex items-center gap-2.5">

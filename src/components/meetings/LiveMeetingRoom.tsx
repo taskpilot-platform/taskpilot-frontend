@@ -15,6 +15,10 @@ import {
   Disc,
   Sparkles,
   ChevronUp,
+  Captions,
+  ScrollText,
+  Download,
+  Languages,
 } from "lucide-react";
 import { Room, RoomEvent, Track, VideoPresets } from "livekit-client";
 import { toast } from "react-toastify";
@@ -36,7 +40,19 @@ import {
   BLUR_PRESETS,
   type BlurPreset,
 } from "@/services/videoBackgroundBlurService";
-import type { MeetingTokenResponse, ProjectMeetingDto } from "@/types/meeting";
+import {
+  isSpeechRecognitionSupported,
+  startLiveCaptionSession,
+  type LiveCaptionSession,
+} from "@/services/meetingCaptionService";
+import {
+  buildWebVttFromScript,
+  formatTimestampLabel,
+  parseMeetingScript,
+  type CaptionLanguage,
+} from "@/lib/transcriptVtt";
+import { EmojiPickerPopover } from "@/components/chat/EmojiPickerPopover";
+import type { MeetingTokenResponse, ProjectMeetingDto, TranscriptSegmentInput } from "@/types/meeting";
 
 interface LiveMeetingRoomProps {
   projectId: number;
@@ -53,6 +69,24 @@ interface InMeetingMessage {
   content: string;
   time: string;
   isSelf: boolean;
+}
+
+interface LiveCaptionLine {
+  id: string;
+  speakerName: string;
+  language: string;
+  text: string;
+  isFinal: boolean;
+  timestampSec: number;
+}
+
+interface ScriptEntryLine {
+  id: string;
+  timestampSec: number;
+  timeLabel: string;
+  speakerName: string;
+  language: string;
+  text: string;
 }
 
 interface ParticipantView {
@@ -246,7 +280,7 @@ export function LiveMeetingRoom({
   onLeave,
   onEndMeeting,
 }: LiveMeetingRoomProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const confirm = useConfirm();
   const [tokenData, setTokenData] = useState<MeetingTokenResponse | null>(null);
   const [meeting, setMeeting] = useState<ProjectMeetingDto | null>(null);
@@ -321,10 +355,27 @@ export function LiveMeetingRoom({
   // Drawers
   const [isParticipantsOpen, setIsParticipantsOpen] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isScriptOpen, setIsScriptOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  // Live CC & Video Script (Vietnamese / English)
+  const speechSupported = isSpeechRecognitionSupported();
+  const [captionsEnabled, setCaptionsEnabled] = useState(false);
+  const [speechLang, setSpeechLang] = useState<CaptionLanguage>(() =>
+    i18n.language?.startsWith("en") ? "en-US" : "vi-VN"
+  );
+  const [liveCaptions, setLiveCaptions] = useState<LiveCaptionLine[]>([]);
+  const [scriptEntries, setScriptEntries] = useState<ScriptEntryLine[]>([]);
+  const [scriptSearch, setScriptSearch] = useState("");
+  const [isSavingScript, setIsSavingScript] = useState(false);
+  const captionSessionRef = useRef<LiveCaptionSession | null>(null);
+  const pendingTranscriptBufferRef = useRef<TranscriptSegmentInput[]>([]);
+  const scriptBottomRef = useRef<HTMLDivElement>(null);
 
   // Meeting duration timer
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const elapsedSecondsRef = useRef(0);
+  elapsedSecondsRef.current = elapsedSeconds;
 
   // Chat
   const [messages, setMessages] = useState<InMeetingMessage[]>([]);
@@ -489,6 +540,51 @@ export function LiveMeetingRoom({
                 time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
                 isSelf: false,
               }]);
+            } else if (message.type === "caption" && typeof message.text === "string") {
+              const segId = String(message.id || crypto.randomUUID());
+              const speakerName = String(
+                message.speakerName || participant?.name || participant?.identity || "Participant"
+              );
+              const langLabel = String(message.language || "VI").toUpperCase().startsWith("EN") ? "EN" : "VI";
+              const timestampSec = typeof message.timestampSec === "number" ? message.timestampSec : elapsedSecondsRef.current;
+              const isFinal = Boolean(message.isFinal);
+              const captionText = message.text.trim();
+              if (!captionText) return;
+
+              setLiveCaptions((prev) => {
+                const idx = prev.findIndex((item) => item.id === segId);
+                const updatedItem: LiveCaptionLine = {
+                  id: segId,
+                  speakerName,
+                  language: langLabel,
+                  text: captionText,
+                  isFinal,
+                  timestampSec,
+                };
+                if (idx >= 0) {
+                  const copy = [...prev];
+                  copy[idx] = updatedItem;
+                  return copy;
+                }
+                return [...prev.slice(-3), updatedItem];
+              });
+
+              if (isFinal) {
+                setScriptEntries((prev) => {
+                  if (prev.some((entry) => entry.id === segId)) return prev;
+                  return [
+                    ...prev,
+                    {
+                      id: segId,
+                      timestampSec,
+                      timeLabel: formatTimestampLabel(timestampSec),
+                      speakerName,
+                      language: langLabel,
+                      text: captionText,
+                    },
+                  ];
+                });
+              }
             }
           } catch {
             // Ignore incomplete or unsupported data messages.
@@ -506,6 +602,24 @@ export function LiveMeetingRoom({
         setIsMicOn(room.localParticipant.isMicrophoneEnabled);
         setIsCamOn(room.localParticipant.isCameraEnabled);
         refresh();
+        if (typeof meetingService.getTranscript === "function") {
+          void meetingService.getTranscript(projectId, meetingId).then((resTranscript) => {
+            if (!isCurrentRoom() || !resTranscript?.transcript) return;
+            const parsed = parseMeetingScript(resTranscript.transcript);
+            if (parsed.length > 0) {
+              setScriptEntries(
+                parsed.map((item) => ({
+                  id: item.id,
+                  timestampSec: item.timestampSec,
+                  timeLabel: item.timeLabel,
+                  speakerName: item.speaker,
+                  language: item.language || "VI",
+                  text: item.text,
+                }))
+              );
+            }
+          }).catch(() => undefined);
+        }
         await Promise.allSettled([
           room.localParticipant.setMicrophoneEnabled(true),
           room.localParticipant.setCameraEnabled(true),
@@ -531,7 +645,9 @@ export function LiveMeetingRoom({
       if (roomRef.current === joinedRoom) roomRef.current = null;
       void captureRef.current?.stop();
       if (joinedRoom) void joinedRoom.disconnect();
-      videoBackgroundBlurService.stop();
+      captionSessionRef.current?.stop();
+    captionSessionRef.current = null;
+    videoBackgroundBlurService.stop();
       rawWebcamStreamRef.current?.getTracks().forEach((track) => track.stop());
       rawWebcamStreamRef.current = null;
     };
@@ -545,6 +661,185 @@ export function LiveMeetingRoom({
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  const flushBufferedTranscript = async () => {
+    const batch = pendingTranscriptBufferRef.current;
+    if (batch.length === 0 || typeof meetingService.appendTranscript !== "function") {
+      return;
+    }
+    pendingTranscriptBufferRef.current = [];
+    const generation = getSessionGeneration();
+    const owner = { ...ownerContextRef.current };
+    try {
+      await meetingService.appendTranscript(owner.projectId, owner.meetingId, { segments: batch });
+    } catch {
+      if (isSameOwnerSession(generation, owner)) {
+        pendingTranscriptBufferRef.current = [...batch, ...pendingTranscriptBufferRef.current];
+      }
+    }
+  };
+
+  // Start / stop browser Web Speech live captions when CC + Mic are active
+  useEffect(() => {
+    captionSessionRef.current?.stop();
+    captionSessionRef.current = null;
+
+    if (connectionState !== "connected" || !captionsEnabled || !isMicOn || !speechSupported) {
+      return;
+    }
+
+    const generation = getSessionGeneration();
+    const owner = { ...ownerContextRef.current };
+    const localName =
+      tokenDataRef.current?.participantName ||
+      roomRef.current?.localParticipant?.name ||
+      "Bạn";
+
+    const session = startLiveCaptionSession({
+      language: speechLang,
+      onSegment: ({ segmentId, text, isFinal, language }) => {
+        if (!isSameOwnerSession(generation, owner)) return;
+        const langShort = language.startsWith("en") ? "EN" : "VI";
+        const timestampSec = elapsedSecondsRef.current;
+
+        setLiveCaptions((prev) => {
+          const idx = prev.findIndex((item) => item.id === segmentId);
+          const nextItem: LiveCaptionLine = {
+            id: segmentId,
+            speakerName: localName,
+            language: langShort,
+            text,
+            isFinal,
+            timestampSec,
+          };
+          if (idx >= 0) {
+            const copy = [...prev];
+            copy[idx] = nextItem;
+            return copy;
+          }
+          return [...prev.slice(-3), nextItem];
+        });
+
+        if (isFinal) {
+          setScriptEntries((prev) => {
+            if (prev.some((entry) => entry.id === segmentId)) return prev;
+            return [
+              ...prev,
+              {
+                id: segmentId,
+                timestampSec,
+                timeLabel: formatTimestampLabel(timestampSec),
+                speakerName: localName,
+                language: langShort,
+                text,
+              },
+            ];
+          });
+          pendingTranscriptBufferRef.current.push({
+            timestampSec,
+            speakerName: localName,
+            language: langShort,
+            text,
+          });
+        }
+
+        if (roomRef.current?.localParticipant) {
+          try {
+            const payload = new TextEncoder().encode(
+              JSON.stringify({
+                type: "caption",
+                id: segmentId,
+                speakerName: localName,
+                language: langShort,
+                text,
+                isFinal,
+                timestampSec,
+              })
+            );
+            roomRef.current.localParticipant.publishData(payload, { reliable: true });
+          } catch {
+            // Non-fatal LiveKit data publish error.
+          }
+        }
+      },
+      onError: (code) => {
+        if (!isSameOwnerSession(generation, owner)) return;
+        if (code === "not-allowed" || code === "service-not-allowed") {
+          toast.warning(
+            t("meetings.cc_mic_permission_denied", {
+              defaultValue: "Trình duyệt chặn quyền micro cho phụ đề trực tiếp (Live CC).",
+            })
+          );
+        }
+      },
+    });
+
+    captionSessionRef.current = session;
+    return () => {
+      session?.stop();
+      if (captionSessionRef.current === session) {
+        captionSessionRef.current = null;
+      }
+    };
+  }, [connectionState, captionsEnabled, isMicOn, speechSupported, speechLang, t]);
+
+  // Flush finalized Live CC segments periodically to meeting transcript
+  useEffect(() => {
+    if (connectionState !== "connected") return;
+    const timer = setInterval(() => {
+      void flushBufferedTranscript();
+    }, 10_000);
+    return () => clearInterval(timer);
+  }, [connectionState]);
+
+  const handleToggleCaptions = () => {
+    setCaptionsEnabled((prev) => !prev);
+  };
+
+  const handleChangeSpeechLang = (nextLang: CaptionLanguage) => {
+    setSpeechLang(nextLang);
+    captionSessionRef.current?.setLanguage(nextLang);
+  };
+
+  const buildFullScriptText = () =>
+    scriptEntries
+      .map((entry) => `[${entry.timeLabel}] ${entry.speakerName} (${entry.language}): ${entry.text}`)
+      .join("\n");
+
+  const handleCopyScript = async () => {
+    const content = buildFullScriptText();
+    if (!content) return;
+    await navigator.clipboard.writeText(content);
+    toast.success(t("meetings.script_copied", { defaultValue: "Đã chép kịch bản cuộc họp" }));
+  };
+
+  const handleDownloadScriptVtt = () => {
+    const vtt = buildWebVttFromScript(buildFullScriptText());
+    const blob = new Blob([vtt], { type: "text/vtt;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `meeting_${meetingId}_subtitles.vtt`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleManualSaveScript = async () => {
+    if (isSavingScript) return;
+    setIsSavingScript(true);
+    try {
+      await flushBufferedTranscript();
+      const text = buildFullScriptText();
+      if (text && typeof meetingService.updateTranscript === "function") {
+        await meetingService.updateTranscript(projectId, meetingId, { transcript: text });
+      }
+      toast.success(t("meetings.script_saved", { defaultValue: "Đã lưu kịch bản cuộc họp lên máy chủ" }));
+    } catch {
+      toast.error(t("meetings.script_save_failed", { defaultValue: "Không thể lưu kịch bản lúc này" }));
+    } finally {
+      setIsSavingScript(false);
+    }
+  };
 
   // Warn user before closing tab while Tier 3 local fallback recording or B2 upload is in progress
   useEffect(() => {
@@ -601,6 +896,8 @@ export function LiveMeetingRoom({
   };
 
   const cleanupRoom = () => {
+    captionSessionRef.current?.stop();
+    captionSessionRef.current = null;
     videoBackgroundBlurService.stop();
     if (rawWebcamStreamRef.current) {
       rawWebcamStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -662,7 +959,9 @@ export function LiveMeetingRoom({
   const applyBlurPreset = async (preset: BlurPreset) => {
     setIsBlurMenuOpen(false);
     if (preset === "off") {
-      videoBackgroundBlurService.stop();
+      captionSessionRef.current?.stop();
+    captionSessionRef.current = null;
+    videoBackgroundBlurService.stop();
       setBlurPreset("off");
       setBlurStream(null);
       toast.info(t("meetings.blur_disabled_toast", { defaultValue: "Đã tắt làm mờ nền" }));
@@ -1040,6 +1339,7 @@ export function LiveMeetingRoom({
     if (leavingRef.current) return;
     leavingRef.current = true;
     const generation = getSessionGeneration();
+    await flushBufferedTranscript().catch(() => undefined);
     if (!await flushFallbackRecordingBeforeExit() || generation !== getSessionGeneration()) return;
     try {
       const sid = roomRef.current?.localParticipant.sid;
@@ -1064,6 +1364,7 @@ export function LiveMeetingRoom({
     if (isConfirmed && !leavingRef.current) {
       leavingRef.current = true;
       const generation = getSessionGeneration();
+      await flushBufferedTranscript().catch(() => undefined);
       if (!await flushFallbackRecordingBeforeExit() || generation !== getSessionGeneration()) return;
       try {
         const result = await meetingService.endMeeting(projectId, meetingId);
@@ -1442,7 +1743,13 @@ export function LiveMeetingRoom({
               <div ref={chatBottomRef} />
             </div>
 
-            <form onSubmit={handleSendMessage} className="p-2.5 border-t border-border flex gap-1.5">
+            <form onSubmit={handleSendMessage} className="p-2.5 border-t border-border flex items-center gap-1.5">
+              <EmojiPickerPopover
+                onSelect={(emoji) => setChatInput((prev) => `${prev}${emoji}`)}
+                align="end"
+                side="top"
+                testId="in-meeting-chat-emoji-btn"
+              />
               <Input
                 placeholder={t("meetings.type_message_placeholder", { defaultValue: "Nhắn tin cho mọi người..." })}
                 value={chatInput}
@@ -1454,6 +1761,207 @@ export function LiveMeetingRoom({
                 <Send className="w-3.5 h-3.5 text-primary-foreground" />
               </Button>
             </form>
+          </div>
+        )}
+
+        {/* Side Drawer: Live Video Script / Transcript */}
+        {isScriptOpen && (
+          <div className="w-80 sm:w-96 bg-card border-l border-border flex flex-col z-10 transition-all shadow-xl" data-testid="meeting-script-drawer">
+            <div className="flex items-center justify-between p-3.5 border-b border-border gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <ScrollText className="w-4 h-4 text-emerald-500 shrink-0" />
+                <h3 className="font-semibold text-sm truncate">
+                  {t("meetings.script_drawer_title", { defaultValue: "Kịch bản cuộc họp (Script)" })}
+                </h3>
+              </div>
+              <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-foreground shrink-0" onClick={() => setIsScriptOpen(false)}>
+                <X className="w-4 h-4" />
+              </Button>
+            </div>
+
+            <div className="p-2.5 border-b border-border/70 bg-muted/20 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1 rounded-lg bg-background border border-border p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => handleChangeSpeechLang("vi-VN")}
+                    className={`px-2 py-0.5 rounded-md font-medium transition-colors ${
+                      speechLang === "vi-VN" ? "bg-emerald-600 text-white" : "text-muted-foreground hover:text-foreground"
+                    }`}
+                    data-testid="script-lang-vi-btn"
+                  >
+                    Tiếng Việt
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeSpeechLang("en-US")}
+                    className={`px-2 py-0.5 rounded-md font-medium transition-colors ${
+                      speechLang === "en-US" ? "bg-emerald-600 text-white" : "text-muted-foreground hover:text-foreground"
+                    }`}
+                    data-testid="script-lang-en-btn"
+                  >
+                    English
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-7 w-7"
+                    onClick={() => void handleCopyScript()}
+                    disabled={scriptEntries.length === 0}
+                    title={t("meetings.copy_script", { defaultValue: "Chép kịch bản" })}
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-7 w-7"
+                    onClick={handleDownloadScriptVtt}
+                    disabled={scriptEntries.length === 0}
+                    title={t("meetings.download_vtt", { defaultValue: "Tải phụ đề (.vtt)" })}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-[11px]"
+                    onClick={() => void handleManualSaveScript()}
+                    disabled={isSavingScript || scriptEntries.length === 0}
+                    data-testid="save-script-btn"
+                  >
+                    {isSavingScript ? "..." : t("common.save", { defaultValue: "Lưu" })}
+                  </Button>
+                </div>
+              </div>
+
+              <Input
+                value={scriptSearch}
+                onChange={(e) => setScriptSearch(e.target.value)}
+                placeholder={t("meetings.search_script", { defaultValue: "Tìm trong kịch bản..." })}
+                className="h-8 text-xs"
+              />
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+              {scriptEntries.length === 0 ? (
+                <div className="text-center py-10 text-muted-foreground text-xs space-y-2">
+                  <Captions className="w-8 h-8 mx-auto opacity-30" />
+                  <p>
+                    {t("meetings.empty_script_hint", {
+                      defaultValue: "Bật nút Phụ đề (CC) và nói tiếng Việt hoặc English để tự động ghi kịch bản cuộc họp theo thời gian thực.",
+                    })}
+                  </p>
+                </div>
+              ) : (
+                scriptEntries
+                  .filter((entry) => {
+                    if (!scriptSearch.trim()) return true;
+                    const q = scriptSearch.toLowerCase();
+                    return entry.text.toLowerCase().includes(q) || entry.speakerName.toLowerCase().includes(q);
+                  })
+                  .map((entry) => (
+                    <div key={entry.id} className="rounded-lg border border-border/60 bg-muted/30 p-2.5 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-semibold text-foreground truncate">{entry.speakerName}</span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <Badge variant="outline" className="text-[10px] px-1 py-0 font-mono">
+                            {entry.language}
+                          </Badge>
+                          <span className="font-mono text-muted-foreground">{entry.timeLabel}</span>
+                        </div>
+                      </div>
+                      <p className="text-foreground/90 leading-relaxed whitespace-pre-wrap">{entry.text}</p>
+                    </div>
+                  ))
+              )}
+              <div ref={scriptBottomRef} />
+            </div>
+          </div>
+        )}
+
+        {/* Live Closed Captions (CC) Overlay */}
+        {captionsEnabled && (
+          <div
+            className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-2xl flex flex-col items-center gap-1.5"
+            data-testid="live-cc-overlay"
+          >
+            <div className="pointer-events-auto w-full rounded-xl bg-slate-950/90 text-white border border-white/15 px-4 py-2.5 shadow-2xl backdrop-blur-md space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-300 border-b border-white/10 pb-1">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-400">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    LIVE CC
+                  </span>
+                  <div className="flex items-center gap-1 bg-white/10 rounded-md p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => handleChangeSpeechLang("vi-VN")}
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition-colors ${
+                        speechLang === "vi-VN" ? "bg-emerald-500 text-white" : "text-zinc-300 hover:text-white"
+                      }`}
+                      data-testid="cc-overlay-lang-vi"
+                    >
+                      VI
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleChangeSpeechLang("en-US")}
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition-colors ${
+                        speechLang === "en-US" ? "bg-emerald-500 text-white" : "text-zinc-300 hover:text-white"
+                      }`}
+                      data-testid="cc-overlay-lang-en"
+                    >
+                      EN
+                    </button>
+                  </div>
+                  {!isMicOn && (
+                    <span className="text-amber-300 text-[10px]">
+                      {t("meetings.cc_mic_muted", { defaultValue: "(Mic đang tắt — chỉ xem phụ đề người khác)" })}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCaptionsEnabled(false)}
+                  className="text-zinc-400 hover:text-white"
+                  aria-label="Hide live captions"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {liveCaptions.length === 0 ? (
+                <p className="text-xs text-zinc-300 italic text-center py-0.5">
+                  {speechSupported
+                    ? speechLang === "vi-VN"
+                      ? t("meetings.cc_listening_vi", { defaultValue: "Đang lắng nghe tiếng Việt..." })
+                      : t("meetings.cc_listening_en", { defaultValue: "Listening for English speech..." })
+                    : t("meetings.cc_browser_unsupported", {
+                        defaultValue: "Trình duyệt chưa hỗ trợ Web Speech API — vẫn hiển thị phụ đề từ người nói khác.",
+                      })}
+                </p>
+              ) : (
+                <div className="space-y-1 max-h-24 overflow-y-auto">
+                  {liveCaptions.slice(-2).map((line) => (
+                    <div key={line.id} className="text-xs sm:text-sm leading-snug">
+                      <span className="font-semibold text-emerald-300 mr-1.5">
+                        {line.speakerName} [{line.language}]:
+                      </span>
+                      <span className={line.isFinal ? "text-white" : "text-zinc-300 italic"}>
+                        {line.text}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -1614,6 +2122,68 @@ export function LiveMeetingRoom({
           </Button>
         )}
 
+        {/* Live Closed Captions (CC) + Language Pill */}
+        <div className="flex items-center">
+          <Button
+            type="button"
+            size="sm"
+            variant={captionsEnabled ? "default" : "outline"}
+            onClick={handleToggleCaptions}
+            className={`h-10 px-3 rounded-l-xl rounded-r-none gap-1.5 font-medium transition-all ${
+              captionsEnabled
+                ? "bg-emerald-600 text-white hover:bg-emerald-500 shadow-sm border border-emerald-500"
+                : "border-border bg-background hover:bg-accent text-foreground border-r-0"
+            }`}
+            title={t("meetings.toggle_cc_title", { defaultValue: "Bật/tắt phụ đề trực tiếp (Live CC VI/EN)" })}
+            data-testid="toggle-cc-btn"
+          >
+            <Captions className="w-4 h-4" />
+            <span className="hidden sm:inline text-xs">CC</span>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={captionsEnabled ? "default" : "outline"}
+            onClick={() => handleChangeSpeechLang(speechLang === "vi-VN" ? "en-US" : "vi-VN")}
+            className={`h-10 px-2 rounded-r-xl rounded-l-none text-[11px] font-bold gap-1 transition-all ${
+              captionsEnabled
+                ? "bg-emerald-700 text-white hover:bg-emerald-600 border border-emerald-500 border-l-emerald-400"
+                : "border-border bg-background hover:bg-accent text-foreground"
+            }`}
+            title={t("meetings.switch_cc_language", { defaultValue: "Đổi ngôn ngữ thoại: Tiếng Việt / English" })}
+            data-testid="toggle-cc-lang-btn"
+          >
+            <Languages className="w-3.5 h-3.5" />
+            <span>{speechLang === "vi-VN" ? "VI" : "EN"}</span>
+          </Button>
+        </div>
+
+        {/* Script / Transcript Drawer Toggle */}
+        <Button
+          type="button"
+          size="sm"
+          variant={isScriptOpen ? "secondary" : "outline"}
+          onClick={() => {
+            setIsScriptOpen(!isScriptOpen);
+            if (!isScriptOpen) {
+              setIsParticipantsOpen(false);
+              setIsChatOpen(false);
+            }
+          }}
+          className={`h-10 px-3 sm:px-3.5 rounded-xl gap-1.5 font-medium transition-all ${
+            isScriptOpen
+              ? "bg-accent text-accent-foreground border-border"
+              : "border-border bg-background hover:bg-accent text-foreground"
+          }`}
+          data-testid="toggle-script-drawer-btn"
+        >
+          <ScrollText className="w-4 h-4" />
+          <span className="hidden sm:inline text-xs">
+            {t("meetings.script_btn", { defaultValue: "Kịch bản" })}
+            {scriptEntries.length > 0 ? ` (${scriptEntries.length})` : ""}
+          </span>
+        </Button>
+
         {/* Participants Drawer Toggle */}
         <Button
           type="button"
@@ -1621,7 +2191,10 @@ export function LiveMeetingRoom({
           variant={isParticipantsOpen ? "secondary" : "outline"}
           onClick={() => {
             setIsParticipantsOpen(!isParticipantsOpen);
-            if (!isParticipantsOpen) setIsChatOpen(false);
+            if (!isParticipantsOpen) {
+              setIsChatOpen(false);
+              setIsScriptOpen(false);
+            }
           }}
           className={`h-10 px-3 sm:px-4 rounded-xl gap-2 font-medium transition-all ${
             isParticipantsOpen
@@ -1641,7 +2214,10 @@ export function LiveMeetingRoom({
           variant={isChatOpen ? "secondary" : "outline"}
           onClick={() => {
             setIsChatOpen(!isChatOpen);
-            if (!isChatOpen) setIsParticipantsOpen(false);
+            if (!isChatOpen) {
+              setIsParticipantsOpen(false);
+              setIsScriptOpen(false);
+            }
           }}
           className={`h-10 px-3 sm:px-4 rounded-xl gap-2 font-medium transition-all ${
             isChatOpen

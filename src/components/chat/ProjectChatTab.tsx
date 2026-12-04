@@ -8,11 +8,17 @@ import {
   Wifi,
   WifiOff,
   User,
+  Paperclip,
+  Reply,
+  X,
+  CornerDownRight,
+  Image as ImageIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { EmojiPickerPopover } from "@/components/chat/EmojiPickerPopover";
 import { projectChatService } from "@/services/project-chat.service";
 import { projectFilesService } from "@/services/project-files.service";
 import { useAuthStore } from "@/stores/auth.store";
@@ -29,6 +35,86 @@ interface ProjectChatTabProps {
   currentUserId?: number | null;
   hideHeader?: boolean;
   embedded?: boolean;
+}
+
+const IMAGE_FILE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
+
+function isImageAttachment(fileName?: string): boolean {
+  return Boolean(fileName && IMAGE_FILE_EXT_RE.test(fileName.trim()));
+}
+
+function parseQuotedMessageContent(raw: string): {
+  quote?: { senderName: string; snippet: string };
+  body: string;
+} {
+  const match = raw.match(/^> ↩ \*\*([^*\n]+)\*\*:\s*([^\n]*)\n---\n([\s\S]*)$/);
+  if (!match) {
+    return { body: raw };
+  }
+  return {
+    quote: {
+      senderName: match[1].trim(),
+      snippet: match[2].trim(),
+    },
+    body: match[3],
+  };
+}
+
+function ChatInlineImagePreview({
+  projectId,
+  fileId,
+  fileName,
+  onOpenLightbox,
+}: {
+  projectId: number;
+  fileId: number;
+  fileName: string;
+  onOpenLightbox: (url: string, name: string) => void;
+}) {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    if (typeof projectFilesService.downloadFileBlob !== "function") {
+      return;
+    }
+    void projectFilesService
+      .downloadFileBlob(projectId, fileId)
+      .then((blob) => {
+        if (!active || !blob?.size) return;
+        objectUrl = URL.createObjectURL(blob);
+        setPreviewUrl(objectUrl);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [projectId, fileId]);
+
+  if (failed || !previewUrl) {
+    return null;
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => onOpenLightbox(previewUrl, fileName)}
+      className="mt-2 block overflow-hidden rounded-lg border border-current/20 bg-black/10 hover:opacity-95 transition-opacity max-w-[260px]"
+      title={`Xem ảnh ${fileName}`}
+      data-testid={`chat-inline-image-${fileId}`}
+    >
+      <img
+        src={previewUrl}
+        alt={fileName}
+        className="max-h-48 w-auto object-contain rounded-lg"
+      />
+    </button>
+  );
 }
 
 export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
@@ -48,10 +134,28 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
   const [isSending, setIsSending] = useState(false);
   const [accessRevoked, setAccessRevoked] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [pendingFilePreviewUrl, setPendingFilePreviewUrl] = useState<string | null>(null);
+  const [replyingTo, setReplyingTo] = useState<ProjectChatMessage | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; name: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const textInputRef = useRef<HTMLInputElement>(null);
   const activeProjectIdRef = useRef(projectId);
   activeProjectIdRef.current = projectId;
   const projectEpochRef = useRef(0);
   const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!pendingFile || !pendingFile.type.startsWith("image/")) {
+      setPendingFilePreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(pendingFile);
+    setPendingFilePreviewUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [pendingFile]);
 
   useEffect(() => {
     if (propUserId) {
@@ -133,6 +237,9 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
     requestSeqRef.current += 1;
     setMessages([]);
     setInputValue("");
+    setPendingFile(null);
+    setReplyingTo(null);
+    setLightboxImage(null);
     setError(null);
     setIsConnected(false);
     setIsSending(false);
@@ -225,18 +332,78 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
     };
   }, [projectId, token, accessRevoked, fetchHistory, t]);
 
+  const handleInsertEmoji = (emoji: string) => {
+    const el = textInputRef.current;
+    if (el && typeof el.selectionStart === "number" && typeof el.selectionEnd === "number") {
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      const next = inputValue.slice(0, start) + emoji + inputValue.slice(end);
+      setInputValue(next);
+      setTimeout(() => {
+        el.focus();
+        el.setSelectionRange(start + emoji.length, start + emoji.length);
+      }, 0);
+      return;
+    }
+    setInputValue((prev) => `${prev}${emoji}`);
+    textInputRef.current?.focus();
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    if (isArchived || accessRevoked || isSending) return;
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of Array.from(items)) {
+      if (item.kind === "file" && item.type.startsWith("image/")) {
+        const blobFile = item.getAsFile();
+        if (blobFile) {
+          e.preventDefault();
+          const ext = blobFile.type.split("/")[1] || "png";
+          const namedFile =
+            blobFile.name && blobFile.name !== "image.png"
+              ? blobFile
+              : new File([blobFile], `screenshot-${Date.now()}.${ext}`, { type: blobFile.type });
+          setPendingFile(namedFile);
+          break;
+        }
+      }
+    }
+  };
+
   const handleSendMessage = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    const content = inputValue.trim();
-    if (!content || isSending || isArchived || accessRevoked) return;
+    const rawText = inputValue.trim();
+    if ((!rawText && !pendingFile) || isSending || isArchived || accessRevoked) return;
 
     const targetProjectId = projectId;
     const targetEpoch = projectEpochRef.current;
     setIsSending(true);
     try {
+      let uploadedFileId: number | undefined;
+      if (pendingFile) {
+        const uploadRes = await projectFilesService.uploadFile(
+          targetProjectId,
+          pendingFile,
+          "Chat attachment"
+        );
+        if (
+          activeProjectIdRef.current !== targetProjectId ||
+          projectEpochRef.current !== targetEpoch
+        ) {
+          return;
+        }
+        uploadedFileId = uploadRes.data?.id;
+      }
+
+      const baseBody = rawText || pendingFile?.name || "";
+      const finalContent = replyingTo
+        ? `> ↩ **${replyingTo.senderName}**: ${parseQuotedMessageContent(replyingTo.content).body.replace(/\s+/g, " ").slice(0, 120)}\n---\n${baseBody}`
+        : baseBody;
+
       const res = await projectChatService.sendMessage(targetProjectId, {
-        content,
-        messageType: "TEXT",
+        content: finalContent,
+        messageType: uploadedFileId ? "FILE" : "TEXT",
+        fileId: uploadedFileId,
       });
       if (
         activeProjectIdRef.current !== targetProjectId ||
@@ -251,6 +418,8 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
           return [...prev, res.data];
         });
         setInputValue("");
+        setPendingFile(null);
+        setReplyingTo(null);
         setTimeout(() => scrollToBottom("smooth"), 50);
       }
     } catch (err: unknown) {
@@ -346,10 +515,11 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
           ) : (
             messages.map((msg) => {
               const isMe = currentUserId && msg.senderId === currentUserId;
+              const parsed = parseQuotedMessageContent(msg.content);
               return (
                 <div
                   key={msg.id}
-                  className={`flex items-start gap-2.5 ${isMe ? "flex-row-reverse" : "flex-row"}`}
+                  className={`group flex items-start gap-2.5 ${isMe ? "flex-row-reverse" : "flex-row"}`}
                 >
                   {/* Avatar */}
                   <div className="h-8 w-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center shrink-0 overflow-hidden text-xs font-semibold text-primary">
@@ -365,47 +535,89 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
                   </div>
 
                   {/* Bubble */}
-                  <div className={`max-w-[75%] sm:max-w-[65%] space-y-1 ${isMe ? "items-end text-right" : "items-start text-left"}`}>
+                  <div className={`max-w-[75%] sm:max-w-[65%] space-y-1 flex flex-col ${isMe ? "items-end text-right" : "items-start text-left"}`}>
                     <div className="flex items-center gap-1.5 text-xs text-muted-foreground px-1">
                       <span className="font-medium text-foreground">{msg.senderName}</span>
                       <span>•</span>
                       <time>{new Date(msg.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
                     </div>
 
-                    <div
-                      className={`p-3 rounded-xl text-sm leading-relaxed shadow-sm inline-block text-left ${
-                        isMe
-                          ? "bg-primary text-primary-foreground rounded-tr-xs"
-                          : "bg-muted/60 text-foreground border border-border/40 rounded-tl-xs"
-                      }`}
-                    >
-                      <p className="whitespace-pre-wrap break-words">{msg.content}</p>
-
-                      {msg.fileId && msg.fileName && (
-                        <div className="mt-2 pt-2 border-t border-current/20 flex items-center gap-2 text-xs">
-                          <FileText className="h-4 w-4 shrink-0" />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const targetProjectId = projectId;
-                              const targetEpoch = projectEpochRef.current;
-                              void projectFilesService
-                                .downloadFileBlob(targetProjectId, msg.fileId!)
-                                .then((blob) => saveBlob(blob, msg.fileName!))
-                                .catch((err: unknown) => {
-                                  if (
-                                    activeProjectIdRef.current === targetProjectId &&
-                                    projectEpochRef.current === targetEpoch
-                                  ) {
-                                    setError(getApiErrorMessage(err) || "Download failed");
-                                  }
-                                });
-                            }}
-                            className="underline truncate hover:opacity-80 cursor-pointer bg-transparent border-0 p-0 text-inherit"
+                    <div className={`flex items-center gap-1.5 ${isMe ? "flex-row-reverse" : "flex-row"}`}>
+                      <div
+                        className={`p-3 rounded-xl text-sm leading-relaxed shadow-sm inline-block text-left ${
+                          isMe
+                            ? "bg-primary text-primary-foreground rounded-tr-xs"
+                            : "bg-muted/60 text-foreground border border-border/40 rounded-tl-xs"
+                        }`}
+                      >
+                        {parsed.quote && (
+                          <div
+                            className={`mb-2 rounded-lg px-2.5 py-1.5 text-xs border-l-2 space-y-0.5 ${
+                              isMe
+                                ? "bg-black/15 border-primary-foreground/70 text-primary-foreground/90"
+                                : "bg-background/70 border-primary text-muted-foreground"
+                            }`}
                           >
-                            {msg.fileName}
-                          </button>
-                        </div>
+                            <div className="font-semibold flex items-center gap-1 text-[11px]">
+                              <CornerDownRight className="h-3 w-3 shrink-0" />
+                              <span>{parsed.quote.senderName}</span>
+                            </div>
+                            <p className="line-clamp-2 opacity-90">{parsed.quote.snippet}</p>
+                          </div>
+                        )}
+
+                        <p className="whitespace-pre-wrap break-words">{parsed.body}</p>
+
+                        {msg.fileId && msg.fileName && isImageAttachment(msg.fileName) && (
+                          <ChatInlineImagePreview
+                            projectId={projectId}
+                            fileId={msg.fileId}
+                            fileName={msg.fileName}
+                            onOpenLightbox={(url, name) => setLightboxImage({ url, name })}
+                          />
+                        )}
+
+                        {msg.fileId && msg.fileName && (
+                          <div className="mt-2 pt-2 border-t border-current/20 flex items-center gap-2 text-xs">
+                            <FileText className="h-4 w-4 shrink-0" />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const targetProjectId = projectId;
+                                const targetEpoch = projectEpochRef.current;
+                                void projectFilesService
+                                  .downloadFileBlob(targetProjectId, msg.fileId!)
+                                  .then((blob) => saveBlob(blob, msg.fileName!))
+                                  .catch((err: unknown) => {
+                                    if (
+                                      activeProjectIdRef.current === targetProjectId &&
+                                      projectEpochRef.current === targetEpoch
+                                    ) {
+                                      setError(getApiErrorMessage(err) || "Download failed");
+                                    }
+                                  });
+                              }}
+                              className="underline truncate hover:opacity-80 cursor-pointer bg-transparent border-0 p-0 text-inherit"
+                            >
+                              {msg.fileName}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {!isArchived && !accessRevoked && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplyingTo(msg);
+                            textInputRef.current?.focus();
+                          }}
+                          className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity h-7 w-7 rounded-full border border-border/70 bg-card hover:bg-accent flex items-center justify-center text-muted-foreground hover:text-foreground shrink-0"
+                          title="Trả lời trích dẫn"
+                          data-testid={`project-reply-btn-${msg.id}`}
+                        >
+                          <Reply className="h-3.5 w-3.5" />
+                        </button>
                       )}
                     </div>
                   </div>
@@ -417,18 +629,106 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
         </CardContent>
 
         {/* Input Bar */}
-        <div className="p-3 border-t border-border/40 bg-background shrink-0">
-          <form onSubmit={handleSendMessage} className="flex items-center gap-2">
+        <div className="p-3 border-t border-border/40 bg-background shrink-0 space-y-2">
+          {replyingTo && (
+            <div
+              className="flex items-center justify-between gap-2 rounded-lg border-l-2 border-primary bg-muted/50 px-3 py-1.5 text-xs"
+              data-testid="project-reply-banner"
+            >
+              <div className="min-w-0">
+                <div className="font-semibold text-primary flex items-center gap-1">
+                  <Reply className="h-3 w-3" />
+                  Đang trả lời {replyingTo.senderName}
+                </div>
+                <p className="truncate text-muted-foreground">
+                  {parseQuotedMessageContent(replyingTo.content).body}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReplyingTo(null)}
+                className="text-muted-foreground hover:text-foreground shrink-0"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {pendingFile && (
+            <div
+              className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1.5 text-xs"
+              data-testid="project-pending-attachment"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {pendingFilePreviewUrl ? (
+                  <img
+                    src={pendingFilePreviewUrl}
+                    alt={pendingFile.name}
+                    className="h-8 w-8 rounded object-cover border shrink-0"
+                  />
+                ) : (
+                  <ImageIcon className="h-4 w-4 text-primary shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <div className="font-medium truncate">{pendingFile.name}</div>
+                  <div className="text-[10px] text-muted-foreground">
+                    {(pendingFile.size / 1024).toFixed(1)} KB
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingFile(null)}
+                className="text-muted-foreground hover:text-foreground shrink-0"
+                aria-label="Gỡ tệp đính kèm"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          <form onSubmit={handleSendMessage} className="flex items-center gap-1.5 sm:gap-2">
+            <EmojiPickerPopover
+              onSelect={handleInsertEmoji}
+              disabled={isArchived || isSending || accessRevoked}
+              testId="project-chat-emoji-btn"
+            />
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              disabled={isArchived || isSending || accessRevoked}
+              onClick={() => fileInputRef.current?.click()}
+              className="h-8 w-8 text-muted-foreground hover:text-foreground shrink-0"
+              title="Đính kèm ảnh hoặc tài liệu (hoặc dán Ctrl+V)"
+              aria-label="Đính kèm tệp"
+              data-testid="project-chat-attach-btn"
+            >
+              <Paperclip className="h-4 w-4" />
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) setPendingFile(f);
+              }}
+              data-testid="project-chat-file-input"
+            />
             <Input
+              ref={textInputRef}
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
-              placeholder={isArchived ? t("chat.input_archived", { defaultValue: "Dự án đã lưu trữ, chỉ đọc" }) : t("chat.input_placeholder", { defaultValue: "Nhập tin nhắn... (Nhấn Enter để gửi)" })}
+              onPaste={handlePaste}
+              placeholder={isArchived ? t("chat.input_archived", { defaultValue: "Dự án đã lưu trữ, chỉ đọc" }) : t("chat.input_placeholder", { defaultValue: "Nhập tin nhắn hoặc dán ảnh... (Enter để gửi)" })}
               disabled={isArchived || isSending || accessRevoked}
               className="flex-1 bg-muted/20 border-muted"
             />
             <Button
               type="submit"
-              disabled={!inputValue.trim() || isSending || isArchived || accessRevoked}
+              disabled={(!inputValue.trim() && !pendingFile) || isSending || isArchived || accessRevoked}
               className="gap-1.5 shrink-0"
             >
               {isSending ? (
@@ -443,6 +743,32 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
           </form>
         </div>
       </Card>
+
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setLightboxImage(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="relative max-w-4xl max-h-[90vh]" onClick={(e) => e.stopPropagation()}>
+            <Button
+              type="button"
+              size="icon"
+              variant="secondary"
+              onClick={() => setLightboxImage(null)}
+              className="absolute -top-3 -right-3 rounded-full h-8 w-8 shadow-lg"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+            <img
+              src={lightboxImage.url}
+              alt={lightboxImage.name}
+              className="max-h-[85vh] max-w-full rounded-xl object-contain shadow-2xl"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -449,6 +449,12 @@ export function ProjectMeetingsTab({
                       )}
                     </Badge>
 
+                    {m.hasTranscript && (
+                      <Badge variant="outline" className="text-[10px] text-sky-600 border-sky-500/30 bg-sky-500/10">
+                        {t("meetings.has_script_badge", { defaultValue: "Có kịch bản" })}
+                      </Badge>
+                    )}
+
                     {m.backupStorageUsed ? (
                       <Badge variant="outline" className="text-[10px] text-amber-600 border-amber-500/40 bg-amber-500/10">
                         {t("meetings.backup_badge", { defaultValue: "Kho dự phòng LiveKit" })}

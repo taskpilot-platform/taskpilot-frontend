@@ -34,3 +34,65 @@ export interface SendChatMessagePayload {
   messageType?: "TEXT" | "FILE" | "SYSTEM";
   fileId?: number;
 }
+
+export interface TeamChatMemberDto {
+  userId: number;
+  fullName: string;
+  email?: string | null;
+  avatarUrl?: string | null;
+  role: string;
+  joinedAt: string;
+}
+
+export interface TeamChatRoomDto {
+  id: number;
+  projectId?: number | null;
+  name: string;
+  type: "GROUP" | "PROJECT_CHANNEL" | string;
+  isPrivate: boolean;
+  createdBy: number;
+  createdAt: string;
+  updatedAt: string;
+  lastMessage?: string | null;
+  lastMessageAt?: string | null;
+  unreadCount: number;
+  members: TeamChatMemberDto[];
+}
+
+export interface TeamChatReplyPreview {
+  id: number;
+  senderId: number;
+  senderName: string;
+  content: string;
+  isDeleted: boolean;
+}
+
+export interface TeamChatReactionSummary {
+  emoji: string;
+  count: number;
+  userIds: number[];
+}
+
+export interface TeamChatMessageDto {
+  id: number;
+  roomId: number;
+  senderId: number;
+  senderName: string;
+  senderAvatarUrl?: string | null;
+  content: string;
+  messageType: "TEXT" | "SYSTEM" | "IMAGE" | "FILE" | string;
+  replyToId?: number | null;
+  replyTo?: TeamChatReplyPreview | null;
+  isDeleted: boolean;
+  createdAt: string;
+  updatedAt?: string | null;
+  reactions: TeamChatReactionSummary[];
+}
+
+export interface TeamChatEventPayload {
+  eventType: "MESSAGE" | "REACTION_UPDATED" | "MESSAGE_DELETED" | "ROOM_UPDATED" | string;
+  roomId: number;
+  messageId?: number | null;
+  message?: TeamChatMessageDto | null;
+  reactions?: TeamChatReactionSummary[];
+}
