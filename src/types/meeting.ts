@@ -33,6 +33,7 @@ export interface ProjectMeetingDto {
   activeParticipantsCount: number;
   totalParticipantsCount: number;
   isHost: boolean;
+  hasTranscript?: boolean;
 }
 
 export interface MeetingRecordingPlaybackResponse {
@@ -116,4 +117,39 @@ export interface MeetingParticipantDto {
   joinedAt: string;
   leftAt?: string | null;
   isActive: boolean;
+}
+
+export interface MeetingTranscriptDto {
+  meetingId: number;
+  projectId: number;
+  transcript: string;
+  notes: string;
+  hasTranscript: boolean;
+  updatedAt?: string | null;
+}
+
+export interface TranscriptSegmentInput {
+  timestampSec: number;
+  speakerName: string;
+  language?: string;
+  text: string;
+}
+
+export interface MeetingSummaryDto {
+  meetingId: number;
+  title: string;
+  overview: string;
+  keyDecisions: string[];
+  actionItems: Array<{
+    title: string;
+    description?: string;
+    assigneeName?: string;
+    assigneeId?: number | null;
+    priority?: string;
+    suggestedDueDate?: string | null;
+  }>;
+  highlights: string[];
+  sourceUsed: string;
+  generatedAt?: string | null;
+  aiGenerated: boolean;
 }
