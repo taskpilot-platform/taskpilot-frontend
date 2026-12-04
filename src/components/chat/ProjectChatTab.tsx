@@ -147,6 +147,7 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
   const requestSeqRef = useRef(0);
   const isConnectedRef = useRef(isConnected);
   isConnectedRef.current = isConnected;
+  const lastMessageIdRef = useRef<number | null>(null);
   const stompConfirmedIdsRef = useRef<Set<number>>(new Set());
   const stompWaitersRef = useRef<Map<number, (confirmed: boolean) => void>>(new Map());
 
@@ -233,11 +234,17 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
         if (res.data?.content) {
           // Reverse because history is returned in desc order
           const items = [...res.data.content].reverse();
-          let hasNewLastMessage = false;
+          const nextLastId = items.length > 0 ? items[items.length - 1].id : null;
+          const hasNewLastMessage = nextLastId !== null && nextLastId !== lastMessageIdRef.current;
+          lastMessageIdRef.current = nextLastId;
           setMessages((prev) => {
-            const prevLastId = prev.length > 0 ? prev[prev.length - 1].id : null;
-            const nextLastId = items.length > 0 ? items[items.length - 1].id : null;
-            hasNewLastMessage = nextLastId !== null && nextLastId !== prevLastId;
+            if (
+              silent &&
+              prev.length === items.length &&
+              prev.every((m, idx) => m.id === items[idx].id && m.content === items[idx].content && m.fileId === items[idx].fileId)
+            ) {
+              return prev;
+            }
             return items;
           });
           setAccessRevoked(false);
@@ -277,6 +284,7 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
     let cancelled = false;
     projectEpochRef.current += 1;
     requestSeqRef.current += 1;
+    lastMessageIdRef.current = null;
     stompConfirmedIdsRef.current.clear();
     for (const waiter of stompWaitersRef.current.values()) {
       waiter(false);
@@ -326,6 +334,9 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
           return;
         }
         stompConfirmedIdsRef.current.add(incomingMessage.id);
+        if (lastMessageIdRef.current === null || incomingMessage.id > lastMessageIdRef.current) {
+          lastMessageIdRef.current = incomingMessage.id;
+        }
         const waiter = stompWaitersRef.current.get(incomingMessage.id);
         if (waiter) {
           waiter(true);
@@ -389,21 +400,34 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
     };
   }, [projectId, token, accessRevoked, fetchHistory, t]);
 
-  // Fallback silent sync when STOMP is connecting or temporarily disconnected
+  // Always-on lightweight live sync + immediate refresh when switching back to tab/window
+  // (resilient against half-open/zombie WebSocket proxies behind Hugging Face Spaces)
   useEffect(() => {
-    if (!token || isConnected || accessRevoked) {
+    if (!token || accessRevoked) {
       return;
     }
     let cancelled = false;
-    const timer = window.setInterval(() => {
+    const pollMs = isConnected ? 2000 : 1500;
+    const syncNow = () => {
+      if (cancelled) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
         return;
       }
       void fetchHistory(() => cancelled, true);
-    }, 1500);
+    };
+    const timer = window.setInterval(syncNow, pollMs);
+    const handleWakeSync = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        syncNow();
+      }
+    };
+    window.addEventListener("focus", handleWakeSync);
+    document.addEventListener("visibilitychange", handleWakeSync);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.removeEventListener("focus", handleWakeSync);
+      document.removeEventListener("visibilitychange", handleWakeSync);
     };
   }, [token, isConnected, accessRevoked, fetchHistory]);
 
@@ -505,7 +529,7 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
         setSendingStatus(
           t("chat.waiting_delivery", { defaultValue: "Đang chờ xác nhận đồng bộ thời gian thực..." })
         );
-        const stompConfirmed = await waitForStompBroadcast(sent.id, 3500);
+        const stompConfirmed = await waitForStompBroadcast(sent.id, 1800);
         if (
           activeProjectIdRef.current !== targetProjectId ||
           projectEpochRef.current !== targetEpoch
@@ -525,14 +549,21 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
             setError("Tin nhắn chưa được xác nhận đồng bộ trên kênh dự án. Vui lòng thử lại.");
             return;
           }
+          lastMessageIdRef.current = verifiedItems[verifiedItems.length - 1].id;
           setMessages(verifiedItems);
         } else {
+          if (lastMessageIdRef.current === null || sent.id > lastMessageIdRef.current) {
+            lastMessageIdRef.current = sent.id;
+          }
           setMessages((prev) => {
             if (prev.some((m) => m.id === sent.id)) return prev;
             return [...prev, sent];
           });
         }
       } else {
+        if (lastMessageIdRef.current === null || sent.id > lastMessageIdRef.current) {
+          lastMessageIdRef.current = sent.id;
+        }
         setMessages((prev) => {
           if (prev.some((m) => m.id === sent.id)) return prev;
           return [...prev, sent];

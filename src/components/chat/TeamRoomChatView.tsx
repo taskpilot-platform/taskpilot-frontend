@@ -51,6 +51,7 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
   const messageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const onRoomActivityRef = useRef(onRoomActivity);
   const isConnectedRef = useRef(isConnected);
+  const lastMessageIdRef = useRef<number | null>(null);
   const stompConfirmedIdsRef = useRef<Set<number>>(new Set());
   const stompWaitersRef = useRef<Map<number, (confirmed: boolean) => void>>(new Map());
   activeRoomIdRef.current = room.id;
@@ -98,12 +99,27 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
         const res = await teamChatService.getMessages(targetRoomId, 0, 50);
         if (activeRoomIdRef.current !== targetRoomId || roomEpochRef.current !== targetEpoch) return;
         const items = (res.data?.content || []).slice().reverse();
+        const nextLastId = items.length > 0 ? items[items.length - 1].id : null;
+        const hasNewLastMessage = nextLastId !== null && nextLastId !== lastMessageIdRef.current;
+        lastMessageIdRef.current = nextLastId;
 
-        let hasNewLastMessage = false;
+        const reactionSignature = (list?: TeamChatMessageDto["reactions"]) =>
+          (list || []).map((r) => `${r.emoji}:${r.count}:${r.userIds.join(",")}`).join("|");
+
         setMessages((prev) => {
-          const prevLastId = prev.length > 0 ? prev[prev.length - 1].id : null;
-          const nextLastId = items.length > 0 ? items[items.length - 1].id : null;
-          hasNewLastMessage = nextLastId !== null && nextLastId !== prevLastId;
+          if (
+            silent &&
+            prev.length === items.length &&
+            prev.every(
+              (m, idx) =>
+                m.id === items[idx].id &&
+                m.content === items[idx].content &&
+                m.isDeleted === items[idx].isDeleted &&
+                reactionSignature(m.reactions) === reactionSignature(items[idx].reactions)
+            )
+          ) {
+            return prev;
+          }
           return items;
         });
 
@@ -134,6 +150,7 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
 
   useEffect(() => {
     roomEpochRef.current += 1;
+    lastMessageIdRef.current = null;
     stompConfirmedIdsRef.current.clear();
     for (const waiter of stompWaitersRef.current.values()) {
       waiter(false);
@@ -187,6 +204,9 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
 
         if (event.eventType === "MESSAGE") {
           stompConfirmedIdsRef.current.add(incoming.id);
+          if (lastMessageIdRef.current === null || incoming.id > lastMessageIdRef.current) {
+            lastMessageIdRef.current = incoming.id;
+          }
           const waiter = stompWaitersRef.current.get(incoming.id);
           if (waiter) {
             waiter(true);
@@ -217,19 +237,30 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
     };
   }, [room.id, token, fetchHistory]);
 
-  // Fallback silent sync whenever WebSocket STOMP is connecting or temporarily disconnected
+  // Always-on lightweight live sync + immediate refresh when switching back to tab/window
   useEffect(() => {
-    if (!token || isConnected) {
+    if (!token) {
       return;
     }
-    const timer = window.setInterval(() => {
+    const pollMs = isConnected ? 2000 : 1500;
+    const syncNow = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
         return;
       }
       void fetchHistory(true);
-    }, 1500);
+    };
+    const timer = window.setInterval(syncNow, pollMs);
+    const handleWakeSync = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        syncNow();
+      }
+    };
+    window.addEventListener("focus", handleWakeSync);
+    document.addEventListener("visibilitychange", handleWakeSync);
     return () => {
       window.clearInterval(timer);
+      window.removeEventListener("focus", handleWakeSync);
+      document.removeEventListener("visibilitychange", handleWakeSync);
     };
   }, [token, isConnected, fetchHistory]);
 
@@ -281,7 +312,7 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
         setSendingStatus(
           t("chat.waiting_delivery", { defaultValue: "Đang chờ xác nhận đồng bộ thời gian thực..." })
         );
-        const stompConfirmed = await waitForStompBroadcast(sent.id, 3500);
+        const stompConfirmed = await waitForStompBroadcast(sent.id, 1800);
         if (activeRoomIdRef.current !== targetRoomId || roomEpochRef.current !== targetEpoch) return;
 
         if (!stompConfirmed) {
@@ -292,14 +323,21 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
             setError("Tin nhắn chưa được xác nhận đồng bộ trên phòng chat. Vui lòng thử lại.");
             return;
           }
+          lastMessageIdRef.current = verifiedItems[verifiedItems.length - 1].id;
           setMessages(verifiedItems);
         } else {
+          if (lastMessageIdRef.current === null || sent.id > lastMessageIdRef.current) {
+            lastMessageIdRef.current = sent.id;
+          }
           setMessages((prev) => {
             if (prev.some((m) => m.id === sent.id)) return prev;
             return [...prev, sent];
           });
         }
       } else {
+        if (lastMessageIdRef.current === null || sent.id > lastMessageIdRef.current) {
+          lastMessageIdRef.current = sent.id;
+        }
         setMessages((prev) => {
           if (prev.some((m) => m.id === sent.id)) return prev;
           return [...prev, sent];
