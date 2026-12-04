@@ -180,7 +180,7 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
   };
 
   const fetchHistory = useCallback(
-    async (isCancelled?: () => boolean) => {
+    async (isCancelled?: () => boolean, silent = false) => {
       const targetProjectId = projectId;
       const targetEpoch = projectEpochRef.current;
       const seq = ++requestSeqRef.current;
@@ -190,8 +190,10 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
         projectEpochRef.current !== targetEpoch ||
         requestSeqRef.current !== seq;
 
-      setIsLoadingHistory(true);
-      setError(null);
+      if (!silent) {
+        setIsLoadingHistory(true);
+        setError(null);
+      }
       try {
         const res = await projectChatService.getMessages(targetProjectId, 0, 50);
         if (isStale()) {
@@ -199,13 +201,22 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
         }
         if (res.data?.content) {
           // Reverse because history is returned in desc order
-          setMessages([...res.data.content].reverse());
+          const items = [...res.data.content].reverse();
+          let hasNewLastMessage = false;
+          setMessages((prev) => {
+            const prevLastId = prev.length > 0 ? prev[prev.length - 1].id : null;
+            const nextLastId = items.length > 0 ? items[items.length - 1].id : null;
+            hasNewLastMessage = nextLastId !== null && nextLastId !== prevLastId;
+            return items;
+          });
           setAccessRevoked(false);
-          setTimeout(() => {
-            if (!isStale()) {
-              scrollToBottom("auto");
-            }
-          }, 100);
+          if (!silent || hasNewLastMessage) {
+            setTimeout(() => {
+              if (!isStale()) {
+                scrollToBottom(silent ? "smooth" : "auto");
+              }
+            }, 100);
+          }
         }
       } catch (err: unknown) {
         if (isStale()) {
@@ -217,12 +228,12 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
           setInputValue("");
           setAccessRevoked(true);
           setError(t("chat.access_revoked", { defaultValue: "Bạn không còn quyền truy cập phòng trò chuyện dự án này." }));
-        } else {
+        } else if (!silent) {
           const msg = getApiErrorMessage(err) || "Failed to load chat history";
           setError(msg);
         }
       } finally {
-        if (!isStale()) {
+        if (!silent && !isStale()) {
           setIsLoadingHistory(false);
         }
       }
@@ -320,7 +331,7 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
             activeProjectIdRef.current === targetProjectId &&
             projectEpochRef.current === targetEpoch
           ) {
-            void fetchHistory(() => disposed);
+            void fetchHistory(() => disposed, true);
           }
         },
       },
@@ -331,6 +342,24 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
       void stompClient.deactivate();
     };
   }, [projectId, token, accessRevoked, fetchHistory, t]);
+
+  // Fallback silent sync when STOMP is connecting or temporarily disconnected
+  useEffect(() => {
+    if (!token || isConnected || accessRevoked) {
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      void fetchHistory(() => cancelled, true);
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [token, isConnected, accessRevoked, fetchHistory]);
 
   const handleInsertEmoji = (emoji: string) => {
     const el = textInputRef.current;

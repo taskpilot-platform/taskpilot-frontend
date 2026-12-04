@@ -838,8 +838,14 @@ export default function GlobalChatPage() {
                               ? t("projects.role_manager", { defaultValue: "Quản lý" })
                               : t("projects.role_member", { defaultValue: "Thành viên" })
                             : activeType === "TEAM_ROOM"
-                            ? `${selectedTeamRoom?.members.length || 0} ${t("chat.members_count", { count: selectedTeamRoom?.members.length || 0 })}`
-                            : `${selectedGroup?.members.length} ${t("chat.members_count", { count: selectedGroup?.members.length || 0 })}`}
+                            ? t("chat.members_count", {
+                                count: selectedTeamRoom?.members.length || 0,
+                                defaultValue: `${selectedTeamRoom?.members.length || 0} thành viên`,
+                              })
+                            : t("chat.members_count", {
+                                count: selectedGroup?.members.length || 0,
+                                defaultValue: `${selectedGroup?.members.length || 0} thành viên`,
+                              })}
                         </span>
                         <span>•</span>
                         {activeType === "GROUP" && customChatEnabled ? (

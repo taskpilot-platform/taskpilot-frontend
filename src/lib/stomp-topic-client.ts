@@ -32,6 +32,9 @@ export function resolveChatBrokerUrl(): string {
       // Fallback to window.location below.
     }
   }
+  if (window.location.hostname === "taskpilot-platform.netlify.app") {
+    return "wss://taskpilot952476-taskpilot.hf.space/ws/chat";
+  }
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${protocol}//${window.location.host}/ws/chat`;
 }
