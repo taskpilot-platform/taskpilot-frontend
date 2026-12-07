@@ -47,6 +47,25 @@ afterEach(() => {
 });
 
 describe("Copilot SSE error handling, unclosed <think>, confirmation preservation & i18n", () => {
+  it("renders a localized explanation for a persisted MISSING_TOOL reply instead of an empty bubble", () => {
+    for (const [tFn, expected] of [
+      [tVi, "Copilot chưa tìm được công cụ phù hợp"],
+      [tEn, "Copilot could not find a suitable tool"],
+    ] as const) {
+      const { container, unmount } = render(
+        <AiMessageContent
+          content="MISSING_TOOL: no appropriate tool available for generating a project outline."
+          t={tFn}
+          confirmPendingAction={vi.fn()}
+          cancelPendingAction={vi.fn()}
+        />,
+      );
+      expect(container.textContent).toContain(expected);
+      expect(container.textContent).not.toContain("MISSING_TOOL");
+      unmount();
+    }
+  });
+
   it("shows localized error toast and exits streaming when unclosed <think> is followed by status-code SSE error (vi & en)", async () => {
     vi.mocked(aiService.getStreamStatus).mockResolvedValue(null);
     vi.mocked(fetchEventSource).mockImplementation(async (_url, opts) => {

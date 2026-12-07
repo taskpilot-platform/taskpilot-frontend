@@ -529,6 +529,7 @@
       "COPILOT_TURN_DEADLINE_EXCEEDED": "Copilot đã dừng yêu cầu này vì quá {{deadlineSeconds}} giây mà chưa có mô hình AI nào phản hồi được. Vui lòng thử lại sau ít phút.",
       "COPILOT_MAX_ATTEMPTS_REACHED": "Copilot đã dừng yêu cầu này sau {{maxAttempts}} mô hình AI mà chưa có mô hình nào phản hồi được. Vui lòng thử lại sau ít phút.",
       "COPILOT_NO_AVAILABLE_MODEL": "Copilot chưa có mô hình AI khả dụng cho yêu cầu này. Vui lòng báo quản trị viên kiểm tra cấu hình mô hình.",
+      "COPILOT_TOOL_UNAVAILABLE": "Copilot chưa tìm được công cụ phù hợp cho yêu cầu này. Nếu bạn hỏi về tài liệu, hãy nêu tên hoặc ID dự án chứa tài liệu rồi thử lại.",
       "COPILOT_CONFIRMATION_EXPLANATION_INCOMPLETE": "Đã chuẩn bị đề xuất thao tác và cần bạn phê duyệt trong thẻ xác nhận bên dưới. Phần diễn giải cuối của AI chưa hoàn tất nên hệ thống hiển thị ngay hành động cần xác nhận."
     },
     "new_chat": "Cuộc trò chuyện mới",
