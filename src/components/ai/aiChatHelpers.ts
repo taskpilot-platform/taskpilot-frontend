@@ -97,9 +97,7 @@ export function stripDynamicFormBlocks(content: string, isComplete = true) {
     return match;
   });
 
-  // Strip MISSING_TOOL lines — these are internal AI fallback signals, not user-facing
-  stripped = stripped.replace(/^MISSING_TOOL:[^\n]*/gm, "").trim();
-
+  // Preserve terminal signals until localizeCopilotStatusContent can explain them.
   return stripped.trim();
 }
 
@@ -710,6 +708,14 @@ export function localizeCopilotStatusContent(
   t: (key: string, opts?: Record<string, unknown>) => string,
 ): string {
   if (!content) return content;
+  if (/^MISSING_TOOL:/m.test(content)) {
+    const key = "copilot.status.COPILOT_TOOL_UNAVAILABLE";
+    const translated = t(key);
+    const explanation = translated && translated !== key
+      ? translated
+      : "Copilot could not find a suitable tool for this request. Please specify the project containing the document and try again.";
+    return content.replace(/^MISSING_TOOL:[^\n]*/gm, () => explanation);
+  }
   const trimmed = content.trim();
   if (COPILOT_STATUS_CODES.has(trimmed)) {
     const key = `copilot.status.${trimmed}`;
