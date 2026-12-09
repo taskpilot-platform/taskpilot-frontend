@@ -943,6 +943,7 @@
     "delete_confirm": "Are you sure you want to delete this file from the project?"
   },
   "chat": {
+    "loading": "Loading messages...",
     "title": "Team Discussion Channels",
     "badge": "Real-time STOMP",
     "subtitle": "Instant messaging and document sharing for each project",
