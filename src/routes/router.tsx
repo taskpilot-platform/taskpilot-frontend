@@ -1,40 +1,12 @@
 // src/routes/index.tsx
+import { lazy, Suspense, type ReactElement } from "react";
 import { createBrowserRouter } from "react-router-dom";
+import { Loader2 } from "lucide-react";
 
 // Import Layouts
 import AuthLayout from "@/layouts/AuthLayout";
 import MainLayout from "@/layouts/MainLayout";
 
-// Import Pages
-import LoginPage from "@/pages/LoginPage";
-import RegisterPage from "@/pages/RegisterPage";
-import ForgotPasswordPage from "@/pages/ForgotPasswordPage";
-import ResetPasswordPage from "@/pages/ResetPasswordPage";
-import AuthCallbackPage from "@/pages/AuthCallbackPage";
-import VerifyEmailPage from "@/pages/VerifyEmailPage";
-import PasswordSetupPage from "@/pages/PasswordSetupPage";
-import RestoreAccountPage from "@/pages/RestoreAccountPage";
-import AcceptInvitationPage from "@/pages/AcceptInvitationPage";
-import DashboardPage from "@/pages/DashboardPage";
-import ProfilePage from "@/pages/ProfilePage";
-import MySkillsPage from "@/pages/MySkillsPage";
-import ProjectsPage from "@/pages/ProjectsPage";
-import ProjectWorkspacePage from "@/pages/ProjectWorkspacePage";
-import ProjectSettingsPage from "@/pages/ProjectSettingsPage";
-import TaskDetailPage from "@/pages/TaskDetailPage";
-import TaskLinkResolverPage from "@/pages/TaskLinkResolverPage";
-import AdminUsersPage from "@/pages/AdminUsersPage";
-import AdminGlobalSkillsPage from "@/pages/AdminGlobalSkillsPage";
-import AdminSettingsPage from "@/pages/AdminSettingsPage";
-import AdminAdaptiveReportPage from "@/pages/AdminAdaptiveReportPage";
-import AiChatPage from "@/pages/AiChatPage";
-import NotificationsPage from "@/pages/NotificationsPage";
-import CommentsPage from "@/pages/CommentsPage";
-import GlobalChatPage from "@/pages/GlobalChatPage";
-import GlobalMeetingsPage from "@/pages/GlobalMeetingsPage";
-import GlobalCalendarPage from "@/pages/GlobalCalendarPage";
-import DemoRecommendationCardPage from "@/pages/DemoRecommendationCardPage";
-import LandingPage from "@/pages/LandingPage";
 import { setRedirectLoginHandler } from "@/lib/http";
 
 // Import Guard
@@ -42,11 +14,58 @@ import ProtectedRoute from "./ProtectedRoute";
 import AdminRoute from "./AdminRoute";
 import RootIndexRoute from "./RootIndexRoute";
 
+
+// Pages are code-split per route so the first load does not download the whole app
+// (meeting room / livekit, MediaPipe, markdown renderer, admin screens...).
+// Each page is a single shared lazy component so routes that render the same page
+// (e.g. /projects/:id and /projects/:id/:tabId) keep their state when navigating between them.
+const LoginPage = lazy(() => import("@/pages/LoginPage"));
+const RegisterPage = lazy(() => import("@/pages/RegisterPage"));
+const ForgotPasswordPage = lazy(() => import("@/pages/ForgotPasswordPage"));
+const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
+const AuthCallbackPage = lazy(() => import("@/pages/AuthCallbackPage"));
+const VerifyEmailPage = lazy(() => import("@/pages/VerifyEmailPage"));
+const PasswordSetupPage = lazy(() => import("@/pages/PasswordSetupPage"));
+const RestoreAccountPage = lazy(() => import("@/pages/RestoreAccountPage"));
+const AcceptInvitationPage = lazy(() => import("@/pages/AcceptInvitationPage"));
+const DashboardPage = lazy(() => import("@/pages/DashboardPage"));
+const ProfilePage = lazy(() => import("@/pages/ProfilePage"));
+const MySkillsPage = lazy(() => import("@/pages/MySkillsPage"));
+const ProjectsPage = lazy(() => import("@/pages/ProjectsPage"));
+const ProjectWorkspacePage = lazy(() => import("@/pages/ProjectWorkspacePage"));
+const ProjectSettingsPage = lazy(() => import("@/pages/ProjectSettingsPage"));
+const TaskDetailPage = lazy(() => import("@/pages/TaskDetailPage"));
+const TaskLinkResolverPage = lazy(() => import("@/pages/TaskLinkResolverPage"));
+const AdminUsersPage = lazy(() => import("@/pages/AdminUsersPage"));
+const AdminGlobalSkillsPage = lazy(() => import("@/pages/AdminGlobalSkillsPage"));
+const AdminSettingsPage = lazy(() => import("@/pages/AdminSettingsPage"));
+const AdminAdaptiveReportPage = lazy(() => import("@/pages/AdminAdaptiveReportPage"));
+const AiChatPage = lazy(() => import("@/pages/AiChatPage"));
+const NotificationsPage = lazy(() => import("@/pages/NotificationsPage"));
+const CommentsPage = lazy(() => import("@/pages/CommentsPage"));
+const GlobalChatPage = lazy(() => import("@/pages/GlobalChatPage"));
+const GlobalMeetingsPage = lazy(() => import("@/pages/GlobalMeetingsPage"));
+const GlobalCalendarPage = lazy(() => import("@/pages/GlobalCalendarPage"));
+const DemoRecommendationCardPage = lazy(() => import("@/pages/DemoRecommendationCardPage"));
+const LandingPage = lazy(() => import("@/pages/LandingPage"));
+
+function RouteFallback() {
+  return (
+    <div className="flex flex-1 items-center justify-center p-8 text-muted-foreground" role="status" aria-live="polite">
+      <Loader2 className="h-6 w-6 animate-spin" />
+    </div>
+  );
+}
+
+function withSuspense(page: ReactElement) {
+  return <Suspense fallback={<RouteFallback />}>{page}</Suspense>;
+}
+
 export const router = createBrowserRouter([
   // 0. Public Landing Page (Truy cập công khai cho quảng bá & SEO)
   {
     path: "/landing",
-    element: <LandingPage />,
+    element: withSuspense(<LandingPage />),
   },
 
   // Root path: Khách chưa đăng nhập -> Landing Page (tối ưu SEO); Đã đăng nhập -> Dashboard
@@ -61,41 +80,41 @@ export const router = createBrowserRouter([
     children: [
       {
         path: "/login",
-        element: <LoginPage />,
+        element: withSuspense(<LoginPage />),
       },
       {
         path: "/register",
-        element: <RegisterPage />,
+        element: withSuspense(<RegisterPage />),
       },
       {
         path: "/forgot-password",
-        element: <ForgotPasswordPage />,
+        element: withSuspense(<ForgotPasswordPage />),
       },
       {
         path: "/reset-password",
-        element: <ResetPasswordPage />,
+        element: withSuspense(<ResetPasswordPage />),
       },
       {
         path: "/auth/callback",
-        element: <AuthCallbackPage />,
+        element: withSuspense(<AuthCallbackPage />),
       },
       {
         path: "/verify-email",
-        element: <VerifyEmailPage />,
+        element: withSuspense(<VerifyEmailPage />),
       },
       {
         path: "/setup-password",
-        element: <PasswordSetupPage />,
+        element: withSuspense(<PasswordSetupPage />),
       },
       {
         path: "/restore-account",
-        element: <RestoreAccountPage />,
+        element: withSuspense(<RestoreAccountPage />),
       },
     ],
   },
   {
     path: "/invitations/accept",
-    element: <AcceptInvitationPage />,
+    element: withSuspense(<AcceptInvitationPage />),
   },
 
   // 2. Nhóm Main (Bắt buộc phải đăng nhập)
@@ -108,86 +127,86 @@ export const router = createBrowserRouter([
     children: [
       {
         path: "/dashboard",
-        element: <DashboardPage />,
+        element: withSuspense(<DashboardPage />),
       },
       {
         path: "/profile",
-        element: <ProfilePage />,
+        element: withSuspense(<ProfilePage />),
       },
       {
         path: "/projects",
-        element: <ProjectsPage />,
+        element: withSuspense(<ProjectsPage />),
       },
       {
         path: "/projects/:projectId",
-        element: <ProjectWorkspacePage />,
+        element: withSuspense(<ProjectWorkspacePage />),
       },
       {
         path: "/projects/:projectId/:tabId",
-        element: <ProjectWorkspacePage />,
+        element: withSuspense(<ProjectWorkspacePage />),
       },
       {
         path: "/projects/:projectId/settings",
-        element: <ProjectSettingsPage />,
+        element: withSuspense(<ProjectSettingsPage />),
       },
       {
         path: "/projects/:projectId/tasks/:taskId",
-        element: <TaskDetailPage />,
+        element: withSuspense(<TaskDetailPage />),
       },
       {
         path: "/tasks",
-        element: <TaskLinkResolverPage />,
+        element: withSuspense(<TaskLinkResolverPage />),
       },
       {
         path: "/my-skills",
-        element: <MySkillsPage />,
+        element: withSuspense(<MySkillsPage />),
       },
       {
         path: "/notifications",
-        element: <NotificationsPage />,
+        element: withSuspense(<NotificationsPage />),
       },
       {
         path: "/notifications/:notificationId",
-        element: <NotificationsPage />,
+        element: withSuspense(<NotificationsPage />),
       },
       {
         path: "/comments",
-        element: <CommentsPage />,
+        element: withSuspense(<CommentsPage />),
       },
       // Thêm các route khác của TaskPilot vào đây sau:
       // { path: "/tasks", element: <TasksPage /> },
 
       {
         path: "/chat",
-        element: <GlobalChatPage />,
+        element: withSuspense(<GlobalChatPage />),
       },
       {
         path: "/chat/:projectId",
-        element: <GlobalChatPage />,
+        element: withSuspense(<GlobalChatPage />),
       },
       {
         path: "/meetings",
-        element: <GlobalMeetingsPage />,
+        element: withSuspense(<GlobalMeetingsPage />),
       },
       {
         path: "/meetings/:projectId",
-        element: <GlobalMeetingsPage />,
+        element: withSuspense(<GlobalMeetingsPage />),
       },
       {
         path: "/calendar",
-        element: <GlobalCalendarPage />,
+        element: withSuspense(<GlobalCalendarPage />),
       },
       {
         path: "/calendar/:projectId",
-        element: <GlobalCalendarPage />,
+        element: withSuspense(<GlobalCalendarPage />),
       },
       {
         path: "/copilot",
-        element: <AiChatPage />,
+        element: withSuspense(<AiChatPage />),
       },
       {
         path: "/demo-recommendation",
-        element: <DemoRecommendationCardPage />,
+        element: withSuspense(<DemoRecommendationCardPage />),
       },
 
       // Admin
@@ -195,7 +214,7 @@ export const router = createBrowserRouter([
         path: "/admin/users",
         element: (
           <AdminRoute>
-            <AdminUsersPage />
+            {withSuspense(<AdminUsersPage />)}
           </AdminRoute>
         ),
       },
@@ -203,7 +222,7 @@ export const router = createBrowserRouter([
         path: "/admin/skills",
         element: (
           <AdminRoute>
-            <AdminGlobalSkillsPage />
+            {withSuspense(<AdminGlobalSkillsPage />)}
           </AdminRoute>
         ),
       },
@@ -211,7 +230,7 @@ export const router = createBrowserRouter([
         path: "/admin/settings",
         element: (
           <AdminRoute>
-            <AdminSettingsPage />
+            {withSuspense(<AdminSettingsPage />)}
           </AdminRoute>
         ),
       },
@@ -219,7 +238,7 @@ export const router = createBrowserRouter([
         path: "/admin/adaptive",
         element: (
           <AdminRoute>
-            <AdminAdaptiveReportPage />
+            {withSuspense(<AdminAdaptiveReportPage />)}
           </AdminRoute>
         ),
       },

@@ -26,6 +26,20 @@ export const projectChatService = {
     ),
 
   /**
+   * Incremental sync: only messages newer than `afterId` (oldest first).
+   * Cheap enough to poll; usually returns an empty list.
+   */
+  getMessagesSince: (
+    projectId: number,
+    afterId: number,
+    limit: number = 100,
+  ): Promise<ApiResponse<ProjectChatMessage[]>> =>
+    api.get<ProjectChatMessage[]>(
+      `/v1/projects/${projectId}/chat/messages/since`,
+      { afterId, limit },
+    ),
+
+  /**
    * Send a chat message via REST.
    */
   sendMessage: (
