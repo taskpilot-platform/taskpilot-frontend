@@ -2,16 +2,27 @@
  * Video Background Blur Service for TaskPilot Meetings
  *
  * Implements real-time background blurring using Google MediaPipe Selfie Segmentation
- * (AI neural network via WebGL / WASM) combined with Canvas 2D hardware-accelerated
- * composite pipeline.
+ * (AI neural network via WebGL / WASM) combined with a Canvas 2D composite pipeline.
+ *
+ * Performance design (the previous full-resolution pipeline made video calls lag):
+ * 1. Processing happens at a reduced resolution (PROCESS_MAX_WIDTH) instead of 1280x720.
+ * 2. Canvases are GPU accelerated (no `willReadFrequently`, we never read pixels back).
+ * 3. The background blur is computed on a tiny downscaled copy of the frame
+ *    (BLUR_DOWNSCALE) and stretched back up, which is orders of magnitude cheaper than
+ *    `ctx.filter = blur(24px)` over the full frame, and visually indistinguishable.
+ * 4. The segmentation model (the expensive part) only runs at SEGMENTATION_FPS and its
+ *    mask is cached. Every output frame is still composited from the *current* camera
+ *    frame, so motion stays smooth while the mask is at most a few frames old.
+ * 5. The render loop never awaits the model, so slow inference cannot stall the stream.
+ * 6. The lightweight "landscape" model (modelSelection 1) is used.
  *
  * Architecture:
- * 1. Raw camera stream -> Offscreen Video -> MediaPipe SelfieSegmentation (Landscape TFLite ~250KB).
- * 2. Real-time body mask -> Canvas 2D layer 1 (Mask with 4px feathering to soften hair & shoulders).
- * 3. Layer 2: Original camera video composited sharply inside the person mask ('source-in').
- * 4. Layer 3: Original camera video with Gaussian blur composited behind the person ('destination-over').
- * 5. Output: 30 FPS MediaStream via canvas.captureStream(30), swappable to LiveKit via restartTrack.
- * 6. Graceful fallback: Automatically degrades to geometric contour if WebGL / CDN is unavailable.
+ * 1. Raw camera stream -> offscreen <video>.
+ * 2. Every ~1/SEGMENTATION_FPS s: MediaPipe -> person mask cached in `maskCanvas`.
+ * 3. Every output frame: blurred small canvas stretched as background, then the sharp
+ *    camera frame clipped by the cached mask (`source-in`) drawn on top.
+ * 4. Output: MediaStream via canvas.captureStream(OUTPUT_FPS), swappable into LiveKit.
+ * 5. Graceful fallback: geometric contour if WebGL / the model is unavailable.
  *
  * Presets:
  * - off: 0px (Bypass)
@@ -38,6 +49,21 @@ export const BLUR_PRESETS: BlurPresetOption[] = [
   { key: "deep", radius: 24, labelKey: "meetings.blur_deep", fallbackLabel: "Mờ sâu (24px)" },
 ];
 
+/** Maximum width of the processed / published frame. Tune together with OUTPUT_FPS. */
+const PROCESS_MAX_WIDTH = 640;
+/** The background is blurred on a copy this many times smaller, then stretched back up. */
+const BLUR_DOWNSCALE = 4;
+/** Frame rate of the (expensive) segmentation model. Output frames reuse the latest mask. */
+const SEGMENTATION_FPS = 15;
+/** Frame rate of the published canvas stream. */
+const OUTPUT_FPS = 30;
+const SEGMENTATION_INTERVAL_MS = 1000 / SEGMENTATION_FPS;
+const RENDER_INTERVAL_MS = 1000 / OUTPUT_FPS - 2;
+
+function radiusForPreset(preset: BlurPreset): number {
+  return BLUR_PRESETS.find((option) => option.key === preset)?.radius ?? 16;
+}
+
 export class VideoBackgroundBlurService {
   private preset: BlurPreset = "off";
   private sourceStream: MediaStream | null = null;
@@ -47,6 +73,13 @@ export class VideoBackgroundBlurService {
   private ctx: CanvasRenderingContext2D | null = null;
   private scratchCanvas: HTMLCanvasElement | null = null;
   private scratchCtx: CanvasRenderingContext2D | null = null;
+  private maskCanvas: HTMLCanvasElement | null = null;
+  private maskCtx: CanvasRenderingContext2D | null = null;
+  private blurCanvas: HTMLCanvasElement | null = null;
+  private blurCtx: CanvasRenderingContext2D | null = null;
+  private hasMask = false;
+  private lastSegmentationAt = 0;
+  private lastRenderAt = 0;
   private animFrameId: number | null = null;
   private isProcessing = false;
   private isModelBusy = false;
@@ -151,38 +184,49 @@ export class VideoBackgroundBlurService {
       await video.play().catch(() => {});
       this.offscreenVideo = video;
 
-      // 2. Determine camera dimensions preserving exact aspect ratio (standard 16:9 1280x720)
+      // 2. Determine processing dimensions, preserving the camera aspect ratio
       const trackSettings = videoTrack.getSettings ? videoTrack.getSettings() : undefined;
       const rawWidth = trackSettings?.width || video.videoWidth || 1280;
       const rawHeight = trackSettings?.height || video.videoHeight || 720;
       const aspectRatio = rawWidth > 0 && rawHeight > 0 ? rawWidth / rawHeight : 16 / 9;
 
-      // Normalize canvas width to 1280 (or rawWidth if smaller) while preserving exact aspect ratio
-      const width = rawWidth >= 1280 ? 1280 : rawWidth || 1280;
-      const height = Math.round(width / aspectRatio) || 720;
+      const width = Math.min(rawWidth || PROCESS_MAX_WIDTH, PROCESS_MAX_WIDTH);
+      const height = Math.round(width / aspectRatio) || 360;
 
-      // 3. Offscreen Canvas elements for frame composition & razor-sharp matting
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
+      // 3. Canvases. GPU-backed on purpose: we never read pixels back (no willReadFrequently).
+      const canvas = this.createCanvas(width, height);
       this.canvas = canvas;
-      this.ctx = canvas.getContext("2d", { willReadFrequently: true });
+      this.ctx = canvas.getContext("2d");
+      if (this.ctx) {
+        this.ctx.imageSmoothingEnabled = true;
+        this.ctx.imageSmoothingQuality = "high";
+      }
 
-      const scratchCanvas = document.createElement("canvas");
-      scratchCanvas.width = width;
-      scratchCanvas.height = height;
+      const scratchCanvas = this.createCanvas(width, height);
       this.scratchCanvas = scratchCanvas;
-      this.scratchCtx = scratchCanvas.getContext("2d", { willReadFrequently: true });
+      this.scratchCtx = scratchCanvas.getContext("2d");
+
+      const maskCanvas = this.createCanvas(width, height);
+      this.maskCanvas = maskCanvas;
+      this.maskCtx = maskCanvas.getContext("2d");
+      this.hasMask = false;
+
+      const blurCanvas = this.createCanvas(
+        Math.max(1, Math.round(width / BLUR_DOWNSCALE)),
+        Math.max(1, Math.round(height / BLUR_DOWNSCALE)),
+      );
+      this.blurCanvas = blurCanvas;
+      this.blurCtx = blurCanvas.getContext("2d");
 
       // 4. Initialize Google MediaPipe SelfieSegmentation AI model
       await this.initMediaPipeModel(width, height);
 
-      // 4. Obtain processed MediaStream from canvas
+      // 5. Obtain processed MediaStream from canvas
       let stream: MediaStream | null = null;
       if (typeof canvas.captureStream === "function") {
-        stream = canvas.captureStream(30);
+        stream = canvas.captureStream(OUTPUT_FPS);
       } else if (typeof (canvas as any).mozCaptureStream === "function") {
-        stream = (canvas as any).mozCaptureStream(30);
+        stream = (canvas as any).mozCaptureStream(OUTPUT_FPS);
       } else {
         stream = sourceStream;
       }
@@ -199,6 +243,13 @@ export class VideoBackgroundBlurService {
       this.notify();
       return sourceStream;
     }
+  }
+
+  private createCanvas(width: number, height: number): HTMLCanvasElement {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
   }
 
   /**
@@ -220,10 +271,11 @@ export class VideoBackgroundBlurService {
         locateFile: (file: string) => `/mediapipe/${file}`,
       });
 
-      // Model selection: 0 (General model 256x256, high-precision portrait & hair matting)
+      // Model selection: 1 = landscape model (144x256), noticeably cheaper than the general
+      // 256x256 model and accurate enough for a webcam framed in landscape.
       // selfieMode: false preserves natural camera orientation without horizontal flipping
       segmenter.setOptions({
-        modelSelection: 0,
+        modelSelection: 1,
         selfieMode: false,
       });
 
@@ -250,73 +302,94 @@ export class VideoBackgroundBlurService {
   }
 
   /**
-   * Handle AI Segmentation results and render tri-layer composition with tight silhouette matting
+   * Cache the latest person mask. Compositing happens in the render loop on every frame.
    */
   private handleSegmentationResults(results: Results, width: number, height: number): void {
-    if (!this.isProcessing || !this.ctx || !this.canvas) return;
+    const maskCtx = this.maskCtx;
+    if (!this.isProcessing || !maskCtx || !this.maskCanvas) return;
+
+    maskCtx.save();
+    maskCtx.clearRect(0, 0, width, height);
+    // Subtle smoothing of the mask edge removes aliasing without leaving an unblurred halo.
+    maskCtx.filter = "blur(1px)";
+    maskCtx.drawImage(results.segmentationMask, 0, 0, width, height);
+    maskCtx.restore();
+    this.hasMask = true;
+  }
+
+  /**
+   * Draw a blurred copy of `video` over the whole output canvas.
+   * The blur runs on a tiny downscaled canvas and is stretched back up (cheap).
+   */
+  private drawBlurredBackground(video: HTMLVideoElement, width: number, height: number): void {
     const ctx = this.ctx;
+    const blurCanvas = this.blurCanvas;
+    const blurCtx = this.blurCtx;
+    if (!ctx || !blurCanvas || !blurCtx) return;
+
+    const smallWidth = blurCanvas.width;
+    const smallHeight = blurCanvas.height;
+    const smallRadius = Math.max(1, radiusForPreset(this.preset) / BLUR_DOWNSCALE);
+    // Small bleed margin prevents transparent / dark edges caused by the blur kernel.
+    const bleed = Math.ceil(smallRadius);
+
+    blurCtx.save();
+    blurCtx.clearRect(0, 0, smallWidth, smallHeight);
+    blurCtx.filter = `blur(${smallRadius}px)`;
+    blurCtx.drawImage(video, -bleed, -bleed, smallWidth + bleed * 2, smallHeight + bleed * 2);
+    blurCtx.restore();
+
+    ctx.save();
+    ctx.filter = "none";
+    ctx.drawImage(blurCanvas, 0, 0, width, height);
+    ctx.restore();
+  }
+
+  /**
+   * Compose one output frame: blurred background + sharp person clipped by the cached mask.
+   */
+  private compositeFrame(video: HTMLVideoElement, width: number, height: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
 
     if (this.preset === "off") {
       ctx.save();
       ctx.filter = "none";
-      ctx.drawImage(results.image, 0, 0, width, height);
+      ctx.drawImage(video, 0, 0, width, height);
       ctx.restore();
       return;
     }
 
-    const radius = this.preset === "slight" ? 8 : this.preset === "deep" ? 24 : 16;
-    const scratchCanvas = this.scratchCanvas;
+    this.drawBlurredBackground(video, width, height);
+
     const scratchCtx = this.scratchCtx;
-
-    if (scratchCanvas && scratchCtx) {
-      // Step 1: Render smooth Gaussian blurred background across the whole canvas
-      ctx.save();
-      ctx.clearRect(0, 0, width, height);
-      ctx.filter = `blur(${radius}px)`;
-      // Slight 16px bleed margin prevents edge transparency artifacts
-      ctx.drawImage(results.image, -16, -16, width + 32, height + 32);
-      ctx.restore();
-
-      // Step 2: Cut out foreground person precisely on the offscreen scratch canvas
-      scratchCtx.save();
-      scratchCtx.clearRect(0, 0, width, height);
-      // Subtle 0.5px subpixel smoothing eliminates pixel aliasing without causing an unblurred halo
-      scratchCtx.filter = "blur(0.5px)";
-      scratchCtx.drawImage(results.segmentationMask, 0, 0, width, height);
-
-      // Clip sharp camera frame strictly inside the AI silhouette
-      scratchCtx.globalCompositeOperation = "source-in";
-      scratchCtx.filter = "none";
-      scratchCtx.drawImage(results.image, 0, 0, width, height);
-      scratchCtx.restore();
-
-      // Step 3: Draw the sharp, tightly clipped person directly over the blurred room
-      ctx.save();
-      ctx.filter = "none";
-      ctx.drawImage(scratchCanvas, 0, 0, width, height);
-      ctx.restore();
-    } else {
-      // Direct composite fallback
-      ctx.save();
-      ctx.clearRect(0, 0, width, height);
-      ctx.filter = "blur(1px)";
-      ctx.drawImage(results.segmentationMask, 0, 0, width, height);
-      ctx.globalCompositeOperation = "source-in";
-      ctx.filter = "none";
-      ctx.drawImage(results.image, 0, 0, width, height);
-      ctx.globalCompositeOperation = "destination-over";
-      ctx.filter = `blur(${radius}px)`;
-      ctx.drawImage(results.image, -16, -16, width + 32, height + 32);
-      ctx.restore();
+    const maskCanvas = this.maskCanvas;
+    if (!this.hasMask || !scratchCtx || !this.scratchCanvas || !maskCanvas) {
+      // No mask yet: keep the whole frame blurred (privacy-safe) until the first mask arrives.
+      return;
     }
+
+    scratchCtx.save();
+    scratchCtx.clearRect(0, 0, width, height);
+    scratchCtx.globalCompositeOperation = "source-over";
+    scratchCtx.drawImage(maskCanvas, 0, 0, width, height);
+    // Clip the sharp camera frame strictly inside the person silhouette.
+    scratchCtx.globalCompositeOperation = "source-in";
+    scratchCtx.drawImage(video, 0, 0, width, height);
+    scratchCtx.restore();
+
+    ctx.save();
+    ctx.filter = "none";
+    ctx.drawImage(this.scratchCanvas, 0, 0, width, height);
+    ctx.restore();
   }
 
   /**
    * Geometric silhouette fallback if MediaPipe is loading or WebGL is unavailable
    */
   private renderGeometricFallback(video: HTMLVideoElement, width: number, height: number): void {
-    if (!this.ctx) return;
     const ctx = this.ctx;
+    if (!ctx) return;
 
     if (this.preset === "off") {
       ctx.filter = "none";
@@ -324,15 +397,10 @@ export class VideoBackgroundBlurService {
       return;
     }
 
-    const radius = this.preset === "slight" ? 8 : this.preset === "deep" ? 24 : 16;
+    // Blurred background (cheap downscaled blur)
+    this.drawBlurredBackground(video, width, height);
 
-    // Render background blur
-    ctx.save();
-    ctx.filter = `blur(${radius}px)`;
-    ctx.drawImage(video, -16, -16, width + 32, height + 32);
-    ctx.restore();
-
-    // Render sharp foreground portrait contour
+    // Sharp foreground portrait contour
     ctx.save();
     ctx.beginPath();
     ctx.ellipse(width * 0.5, height * 0.65, width * 0.32, height * 0.45, 0, 0, Math.PI * 2);
@@ -344,37 +412,62 @@ export class VideoBackgroundBlurService {
   }
 
   /**
-   * Continuous render loop driving AI frame submissions
+   * Fire-and-forget segmentation so a slow model never blocks the render loop.
+   */
+  private requestSegmentation(video: HTMLVideoElement, now: number, width: number, height: number): void {
+    const segmenter = this.segmenter;
+    if (!segmenter || this.isModelBusy || now - this.lastSegmentationAt < SEGMENTATION_INTERVAL_MS) {
+      return;
+    }
+
+    this.isModelBusy = true;
+    this.lastSegmentationAt = now;
+    void segmenter
+      .send({ image: video })
+      .catch(() => {
+        // Transient WebGL error: drop the mask so the geometric fallback keeps the stream alive.
+        this.hasMask = false;
+        if (this.isProcessing && this.ctx) {
+          this.renderGeometricFallback(video, width, height);
+        }
+      })
+      .finally(() => {
+        this.isModelBusy = false;
+      });
+  }
+
+  /**
+   * Continuous render loop. Throttled to the output frame rate; never awaits the model.
    */
   private startRenderLoop = () => {
-    const renderFrame = async () => {
+    const renderFrame = (now: number) => {
       if (!this.isProcessing || !this.canvas || !this.ctx || !this.offscreenVideo) {
         return;
       }
 
+      this.animFrameId = requestAnimationFrame(renderFrame);
+
+      if (now - this.lastRenderAt < RENDER_INTERVAL_MS) {
+        return;
+      }
+
       const video = this.offscreenVideo;
+      if (video.readyState < 2) {
+        return;
+      }
+      this.lastRenderAt = now;
+
       const width = this.canvas.width;
       const height = this.canvas.height;
 
-      if (video.readyState >= 2) {
-        if (this.isAiActive && this.segmenter) {
-          if (!this.isModelBusy) {
-            this.isModelBusy = true;
-            try {
-              await this.segmenter.send({ image: video });
-            } catch {
-              // On transient WebGL error, fallback to geometric frame
-              this.renderGeometricFallback(video, width, height);
-            } finally {
-              this.isModelBusy = false;
-            }
-          }
-        } else {
-          this.renderGeometricFallback(video, width, height);
+      if (this.isAiActive && this.segmenter) {
+        if (this.preset !== "off") {
+          this.requestSegmentation(video, now, width, height);
         }
+        this.compositeFrame(video, width, height);
+      } else {
+        this.renderGeometricFallback(video, width, height);
       }
-
-      this.animFrameId = requestAnimationFrame(renderFrame);
     };
 
     this.animFrameId = requestAnimationFrame(renderFrame);
@@ -393,6 +486,9 @@ export class VideoBackgroundBlurService {
     this.isProcessing = false;
     this.isModelBusy = false;
     this.isAiActive = false;
+    this.hasMask = false;
+    this.lastSegmentationAt = 0;
+    this.lastRenderAt = 0;
 
     if (this.animFrameId !== null) {
       cancelAnimationFrame(this.animFrameId);
@@ -418,6 +514,10 @@ export class VideoBackgroundBlurService {
     this.ctx = null;
     this.scratchCanvas = null;
     this.scratchCtx = null;
+    this.maskCanvas = null;
+    this.maskCtx = null;
+    this.blurCanvas = null;
+    this.blurCtx = null;
     this.sourceStream = null;
     this.processedStream = null;
   }
