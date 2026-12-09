@@ -943,6 +943,7 @@
     "delete_confirm": "Bạn có chắc chắn muốn xóa tệp tin này khỏi dự án?"
   },
   "chat": {
+    "loading": "Đang tải tin nhắn...",
     "title": "Kênh Trò Chuyện Nhóm",
     "badge": "Real-time STOMP",
     "subtitle": "Trao đổi tức thời và đính kèm tài liệu theo từng dự án",

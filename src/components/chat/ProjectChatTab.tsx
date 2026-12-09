@@ -37,6 +37,8 @@ interface ProjectChatTabProps {
   embedded?: boolean;
 }
 
+// Max time a pending history request blocks silent polls (guards against a hung request).
+const IN_FLIGHT_MAX_MS = 15000;
 const IMAGE_FILE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
 
 function isImageAttachment(fileName?: string): boolean {
@@ -145,6 +147,8 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
   activeProjectIdRef.current = projectId;
   const projectEpochRef = useRef(0);
   const requestSeqRef = useRef(0);
+  // Tracks the request currently awaiting a response so background polls never supersede it.
+  const inFlightRef = useRef<{ seq: number; startedAt: number } | null>(null);
   const isConnectedRef = useRef(isConnected);
   isConnectedRef.current = isConnected;
   const lastMessageIdRef = useRef<number | null>(null);
@@ -215,7 +219,16 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
     async (isCancelled?: () => boolean, silent = false) => {
       const targetProjectId = projectId;
       const targetEpoch = projectEpochRef.current;
+      if (silent) {
+        // A silent poll must not invalidate a request that is still waiting for its response,
+        // otherwise a slow API (> poll interval) would discard every response forever.
+        const inFlight = inFlightRef.current;
+        if (inFlight && Date.now() - inFlight.startedAt < IN_FLIGHT_MAX_MS) {
+          return;
+        }
+      }
       const seq = ++requestSeqRef.current;
+      inFlightRef.current = { seq, startedAt: Date.now() };
       const isStale = () =>
         Boolean(isCancelled?.()) ||
         activeProjectIdRef.current !== targetProjectId ||
@@ -271,6 +284,9 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
           setError(msg);
         }
       } finally {
+        if (inFlightRef.current?.seq === seq) {
+          inFlightRef.current = null;
+        }
         if (!silent && !isStale()) {
           setIsLoadingHistory(false);
         }
@@ -284,6 +300,7 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
     let cancelled = false;
     projectEpochRef.current += 1;
     requestSeqRef.current += 1;
+    inFlightRef.current = null;
     lastMessageIdRef.current = null;
     stompConfirmedIdsRef.current.clear();
     for (const waiter of stompWaitersRef.current.values()) {
@@ -658,7 +675,7 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
           {isLoadingHistory && messages.length === 0 ? (
             <div className="flex items-center justify-center h-full text-muted-foreground">
               <Loader2 className="h-6 w-6 animate-spin mr-2" />
-              {t("calendar.loading", { defaultValue: "Loading..." })}
+              {t("chat.loading", { defaultValue: "Đang tải tin nhắn..." })}
             </div>
           ) : messages.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-center text-muted-foreground">

@@ -424,7 +424,7 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
         {isLoading && messages.length === 0 ? (
           <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
             <Loader2 className="h-5 w-5 animate-spin mr-2" />
-            {t("calendar.loading", { defaultValue: "Đang tải..." })}
+            {t("chat.loading", { defaultValue: "Đang tải tin nhắn..." })}
           </div>
         ) : messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center text-muted-foreground">
