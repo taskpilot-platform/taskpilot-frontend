@@ -39,6 +39,10 @@ interface ProjectChatTabProps {
 
 // Max time a pending history request blocks silent polls (guards against a hung request).
 const IN_FLIGHT_MAX_MS = 15000;
+// While the STOMP socket is healthy, polling is only a safety net for half-open proxies.
+const CONNECTED_POLL_MS = 15000;
+const DISCONNECTED_POLL_MS = 2000;
+const SINCE_PAGE_SIZE = 100;
 const IMAGE_FILE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
 
 function isImageAttachment(fileName?: string): boolean {
@@ -149,6 +153,8 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
   const requestSeqRef = useRef(0);
   // Tracks the request currently awaiting a response so background polls never supersede it.
   const inFlightRef = useRef<{ seq: number; startedAt: number } | null>(null);
+  const sinceInFlightRef = useRef(false);
+  const sinceSupportedRef = useRef(true);
   const isConnectedRef = useRef(isConnected);
   isConnectedRef.current = isConnected;
   const lastMessageIdRef = useRef<number | null>(null);
@@ -295,12 +301,81 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
     [projectId, t],
   );
 
+  // Cheap incremental sync: ask only for messages newer than the last known id.
+  // Falls back to a full silent history refresh when the endpoint is unavailable or on any error
+  // (the full path also owns access-revoked handling).
+  const syncNewMessages = useCallback(
+    async (isCancelled: () => boolean) => {
+      const afterId = lastMessageIdRef.current;
+      if (afterId === null || !sinceSupportedRef.current) {
+        await fetchHistory(isCancelled, true);
+        return;
+      }
+      if (sinceInFlightRef.current) {
+        return;
+      }
+
+      const targetProjectId = projectId;
+      const targetEpoch = projectEpochRef.current;
+      const isStale = () =>
+        isCancelled() ||
+        activeProjectIdRef.current !== targetProjectId ||
+        projectEpochRef.current !== targetEpoch;
+
+      sinceInFlightRef.current = true;
+      try {
+        const res = await projectChatService.getMessagesSince(targetProjectId, afterId, SINCE_PAGE_SIZE);
+        if (isStale()) {
+          return;
+        }
+        const incoming = res.data ?? [];
+        if (incoming.length === 0) {
+          return;
+        }
+        if (incoming.length >= SINCE_PAGE_SIZE) {
+          // Large gap (e.g. tab was asleep): resync from the latest page instead of paging forward.
+          sinceInFlightRef.current = false;
+          await fetchHistory(isCancelled, true);
+          return;
+        }
+        const newestId = incoming.reduce((max, m) => (m.id > max ? m.id : max), afterId);
+        lastMessageIdRef.current = newestId;
+        setMessages((prev) => {
+          const known = new Set(prev.map((m) => m.id));
+          const fresh = incoming.filter((m) => !known.has(m.id));
+          return fresh.length === 0 ? prev : [...prev, ...fresh];
+        });
+        setTimeout(() => {
+          if (!isStale()) {
+            scrollToBottom("smooth");
+          }
+        }, 100);
+      } catch (err: unknown) {
+        if (isStale()) {
+          return;
+        }
+        const status = (err as { response?: { status?: number } })?.response?.status;
+        if (status === 404 || status === 405) {
+          // Older backend without the endpoint: stop trying for this project.
+          sinceSupportedRef.current = false;
+        }
+        sinceInFlightRef.current = false;
+        await fetchHistory(isCancelled, true);
+      } finally {
+        sinceInFlightRef.current = false;
+      }
+    },
+    [fetchHistory, projectId],
+  );
+
   // Fetch initial history and reset transient project state on project switch
   useEffect(() => {
     let cancelled = false;
     projectEpochRef.current += 1;
     requestSeqRef.current += 1;
     inFlightRef.current = null;
+    sinceInFlightRef.current = false;
+    sinceSupportedRef.current = true;
     lastMessageIdRef.current = null;
     stompConfirmedIdsRef.current.clear();
     for (const waiter of stompWaitersRef.current.values()) {
@@ -424,13 +499,13 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
       return;
     }
     let cancelled = false;
-    const pollMs = isConnected ? 2000 : 1500;
+    const pollMs = isConnected ? CONNECTED_POLL_MS : DISCONNECTED_POLL_MS;
     const syncNow = () => {
       if (cancelled) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
         return;
       }
-      void fetchHistory(() => cancelled, true);
+      void syncNewMessages(() => cancelled);
     };
     const timer = window.setInterval(syncNow, pollMs);
     const handleWakeSync = () => {
@@ -446,7 +521,7 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
       window.removeEventListener("focus", handleWakeSync);
       document.removeEventListener("visibilitychange", handleWakeSync);
     };
-  }, [token, isConnected, accessRevoked, fetchHistory]);
+  }, [token, isConnected, accessRevoked, syncNewMessages]);
 
   const handleInsertEmoji = (emoji: string) => {
     const el = textInputRef.current;

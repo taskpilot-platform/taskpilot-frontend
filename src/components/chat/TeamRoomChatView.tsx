@@ -242,7 +242,8 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
     if (!token) {
       return;
     }
-    const pollMs = isConnected ? 2000 : 1500;
+    // Realtime events cover new messages, edits and reactions; polling is only a safety net while connected.
+    const pollMs = isConnected ? 15000 : 2000;
     const syncNow = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
         return;
