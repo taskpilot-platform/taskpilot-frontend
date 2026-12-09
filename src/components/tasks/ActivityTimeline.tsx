@@ -38,6 +38,7 @@ import {
   TerminalRealtimeError,
 } from "@/lib/realtime-access";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { scrollToCenterInParent } from "@/lib/scroll";
 import { authStorage } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { taskService } from "@/services/task.service";
@@ -717,7 +718,7 @@ export function ActivityTimeline({
     const timeoutId = window.setTimeout(() => {
       const target = commentRefs.current.get(focusedCommentId);
       if (target) {
-        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        scrollToCenterInParent(target);
         setHighlightedCommentId(focusedCommentId);
       }
     }, 120);

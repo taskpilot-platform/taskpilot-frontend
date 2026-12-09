@@ -239,7 +239,7 @@ export default function TaskDetailPage() {
   const isManager = myMemberInfo?.role === "MANAGER";
 
   return (
-    <div className="flex-1 bg-card overflow-y-auto">
+    <div className="flex-1 min-h-0 bg-card overflow-y-auto">
       <div className="max-w-5xl mx-auto p-6 md:p-8">
         <Button variant="ghost" className="mb-4 pl-0 text-muted-foreground hover:text-foreground" onClick={() => navigate(`/projects/${currentProjectId}/board`)}>
           <ArrowLeft className="h-4 w-4 mr-2" />

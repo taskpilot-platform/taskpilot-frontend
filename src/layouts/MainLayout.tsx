@@ -386,7 +386,7 @@ export default function MainLayout() {
   };
 
   return (
-    <div className="flex h-screen bg-background text-foreground">
+    <div className="flex h-screen overflow-hidden bg-background text-foreground">
       {/* Mobile Header */}
       <div className="fixed inset-x-0 top-0 z-50 flex h-14 items-center justify-between border-b bg-card px-4 md:hidden">
         <Sheet open={isMobileNavOpen} onOpenChange={setIsMobileNavOpen}>
