@@ -69,6 +69,9 @@ const endedMeeting: ProjectMeetingDto = {
 describe("R3 & R7 — Multi-clip history and active meeting recovery", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The proxy stream URL is asserted as a relative "/api/..." path, so do not let a
+    // developer's .env.local VITE_API_BASE_URL leak into the rendered src.
+    vi.stubEnv("VITE_API_BASE_URL", "");
     globalThis.URL.createObjectURL = vi.fn().mockReturnValue("blob:http://localhost/r3-local");
     globalThis.URL.revokeObjectURL = vi.fn();
     vi.mocked(meetingRecordingStore.list).mockResolvedValue([]);

@@ -1967,7 +1967,7 @@ export function LiveMeetingRoom({
       </div>
 
       {/* 3. Floating Bottom Toolbar */}
-      <div className="p-3 bg-card border-t border-border flex items-center justify-center gap-2 sm:gap-3 z-20 shadow-md">
+      <div className="p-3 bg-card border-t border-border flex flex-wrap items-center justify-center gap-2 sm:gap-3 z-20 shadow-md">
         {/* Mic Toggle */}
         <Button
           type="button"
