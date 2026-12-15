@@ -45,6 +45,7 @@ export default function AdminAdaptiveReportPage() {
   const reportSeqRef = useRef(0);
   const proposalListSeqRef = useRef(0);
   const detailSeqRef = useRef(0);
+  const scopeEpochRef = useRef(0);
 
   const parseScopeFilters = useCallback(() => {
     const parsedProject = projectIdInput.trim() ? Number(projectIdInput.trim()) : undefined;
@@ -64,7 +65,8 @@ export default function AdminAdaptiveReportPage() {
       const isStaleConflict =
         parsed.errorCode === "STALE_PROPOSAL_VERSION" ||
         parsed.errorCode === "STALE_SCOPE_REVISION" ||
-        parsed.errorCode === "BASELINE_DRIFT";
+        parsed.errorCode === "BASELINE_DRIFT" ||
+        parsed.errorCode === "EVIDENCE_INVALIDATED";
       if (parsed.errorCode) {
         const key = `admin.adaptive.p9_errors.${parsed.errorCode}`;
         const translated = t(key, parsed.params);
@@ -157,8 +159,10 @@ export default function AdminAdaptiveReportPage() {
     [formatP9Error],
   );
 
-  // When scope filters change, immediately drop stale selection/detail and invalidate in-flight detail requests
+  // When scope filters change, advance scopeEpoch & detailSeq so any in-flight read OR mutation
+  // response from the previous scope cannot resurrect stale proposals/details or trigger stale refreshes.
   useEffect(() => {
+    scopeEpochRef.current += 1;
     detailSeqRef.current += 1;
     setSelectedProposalId(null);
     setSelectedDetail(null);
@@ -177,6 +181,7 @@ export default function AdminAdaptiveReportPage() {
   };
 
   const handleReplay = async () => {
+    const capturedScopeEpoch = scopeEpochRef.current;
     setReplaying(true);
     try {
       const res = await adminAdaptiveService.replayDueJournalEntries(50);
@@ -187,9 +192,13 @@ export default function AdminAdaptiveReportPage() {
           failed: res.data.failedCount,
         }),
       );
-      await loadReport();
+      if (scopeEpochRef.current === capturedScopeEpoch) {
+        await loadReport();
+      }
     } catch (err) {
-      toast.error(getApiErrorMessage(err) || t("admin.adaptive.load_error"));
+      if (scopeEpochRef.current === capturedScopeEpoch) {
+        toast.error(getApiErrorMessage(err) || t("admin.adaptive.load_error"));
+      }
     } finally {
       setReplaying(false);
     }
@@ -198,6 +207,8 @@ export default function AdminAdaptiveReportPage() {
   const handleGenerateProposal = async () => {
     const { projectId, managerId, mode } = parseScopeFilters();
     if (projectId == null || managerId == null) return;
+    const capturedScopeEpoch = scopeEpochRef.current;
+    const capturedDetailSeq = detailSeqRef.current;
     setP9Error(null);
     try {
       const res = await adminAdaptiveService.generateProposal({
@@ -208,11 +219,15 @@ export default function AdminAdaptiveReportPage() {
         idempotencyKey: createRequestId(),
         expectedBaselineFingerprint: proposalList?.currentBaselineFingerprint ?? undefined,
       });
-      setSelectedProposalId(res.data.proposalId);
-      setSelectedDetail(res.data);
+      if (scopeEpochRef.current !== capturedScopeEpoch) return;
+      if (detailSeqRef.current === capturedDetailSeq) {
+        setSelectedProposalId(res.data.proposalId);
+        setSelectedDetail(res.data);
+      }
       toast.success(t("admin.adaptive.p9_generate_success"));
       await loadProposals();
     } catch (err) {
+      if (scopeEpochRef.current !== capturedScopeEpoch) return;
       const { message, isStaleConflict } = formatP9Error(err);
       setP9Error(message);
       toast.error(message);
@@ -227,6 +242,8 @@ export default function AdminAdaptiveReportPage() {
     evaluationAsOf: string,
     expectedVersion: number,
   ) => {
+    const capturedScopeEpoch = scopeEpochRef.current;
+    const capturedDetailSeq = detailSeqRef.current;
     setP9Error(null);
     try {
       const res = await adminAdaptiveService.evaluateProposal(proposalId, {
@@ -234,18 +251,23 @@ export default function AdminAdaptiveReportPage() {
         expectedVersion,
         idempotencyKey: createRequestId(),
       });
-      setSelectedDetail(res.data);
+      if (scopeEpochRef.current !== capturedScopeEpoch) return;
+      if (detailSeqRef.current === capturedDetailSeq) {
+        setSelectedDetail(res.data);
+      }
       toast.success(t("admin.adaptive.p9_evaluate_success"));
       await loadProposals();
     } catch (err) {
+      if (scopeEpochRef.current !== capturedScopeEpoch) return;
       const { message, isStaleConflict } = formatP9Error(err);
       setP9Error(message);
       toast.error(message);
       if (isStaleConflict) {
-        await Promise.all([
-          loadProposals({ preserveError: true }),
-          loadProposalDetail(proposalId, { preserveError: true }),
-        ]);
+        const refreshes: Promise<unknown>[] = [loadProposals({ preserveError: true })];
+        if (detailSeqRef.current === capturedDetailSeq) {
+          refreshes.push(loadProposalDetail(proposalId, { preserveError: true }));
+        }
+        await Promise.all(refreshes);
       }
     }
   };
@@ -255,6 +277,8 @@ export default function AdminAdaptiveReportPage() {
     expectedVersion: number,
     reason: string,
   ) => {
+    const capturedScopeEpoch = scopeEpochRef.current;
+    const capturedDetailSeq = detailSeqRef.current;
     setP9Error(null);
     try {
       const res = await adminAdaptiveService.approveProposal(proposalId, {
@@ -262,18 +286,23 @@ export default function AdminAdaptiveReportPage() {
         idempotencyKey: createRequestId(),
         reason,
       });
-      setSelectedDetail(res.data);
+      if (scopeEpochRef.current !== capturedScopeEpoch) return;
+      if (detailSeqRef.current === capturedDetailSeq) {
+        setSelectedDetail(res.data);
+      }
       toast.success(t("admin.adaptive.p9_approve_success"));
       await loadProposals();
     } catch (err) {
+      if (scopeEpochRef.current !== capturedScopeEpoch) return;
       const { message, isStaleConflict } = formatP9Error(err);
       setP9Error(message);
       toast.error(message);
       if (isStaleConflict) {
-        await Promise.all([
-          loadProposals({ preserveError: true }),
-          loadProposalDetail(proposalId, { preserveError: true }),
-        ]);
+        const refreshes: Promise<unknown>[] = [loadProposals({ preserveError: true })];
+        if (detailSeqRef.current === capturedDetailSeq) {
+          refreshes.push(loadProposalDetail(proposalId, { preserveError: true }));
+        }
+        await Promise.all(refreshes);
       }
     }
   };
@@ -283,6 +312,8 @@ export default function AdminAdaptiveReportPage() {
     expectedVersion: number,
     expectedScopeRevision: number,
   ) => {
+    const capturedScopeEpoch = scopeEpochRef.current;
+    const capturedDetailSeq = detailSeqRef.current;
     setP9Error(null);
     try {
       const res = await adminAdaptiveService.activateProposal(proposalId, {
@@ -290,18 +321,23 @@ export default function AdminAdaptiveReportPage() {
         expectedScopeRevision,
         idempotencyKey: createRequestId(),
       });
-      setSelectedDetail(res.data);
+      if (scopeEpochRef.current !== capturedScopeEpoch) return;
+      if (detailSeqRef.current === capturedDetailSeq) {
+        setSelectedDetail(res.data);
+      }
       toast.success(t("admin.adaptive.p9_activate_success"));
       await loadProposals();
     } catch (err) {
+      if (scopeEpochRef.current !== capturedScopeEpoch) return;
       const { message, isStaleConflict } = formatP9Error(err);
       setP9Error(message);
       toast.error(message);
       if (isStaleConflict) {
-        await Promise.all([
-          loadProposals({ preserveError: true }),
-          loadProposalDetail(proposalId, { preserveError: true }),
-        ]);
+        const refreshes: Promise<unknown>[] = [loadProposals({ preserveError: true })];
+        if (detailSeqRef.current === capturedDetailSeq) {
+          refreshes.push(loadProposalDetail(proposalId, { preserveError: true }));
+        }
+        await Promise.all(refreshes);
       }
     }
   };
@@ -313,6 +349,9 @@ export default function AdminAdaptiveReportPage() {
     expectedScopeRevision: number,
     reason: string,
   ) => {
+    const capturedScopeEpoch = scopeEpochRef.current;
+    const capturedDetailSeq = detailSeqRef.current;
+    const capturedSelectedId = selectedProposalId;
     setP9Error(null);
     try {
       const res = await adminAdaptiveService.rollbackScope({
@@ -324,15 +363,19 @@ export default function AdminAdaptiveReportPage() {
         idempotencyKey: createRequestId(),
         reason,
       });
-      if (res.data.targetProposal) {
-        setSelectedProposalId(res.data.targetProposal.proposalId);
-        setSelectedDetail(res.data.targetProposal);
-      } else if (selectedProposalId) {
-        await loadProposalDetail(selectedProposalId);
+      if (scopeEpochRef.current !== capturedScopeEpoch) return;
+      if (detailSeqRef.current === capturedDetailSeq) {
+        if (res.data.targetProposal) {
+          setSelectedProposalId(res.data.targetProposal.proposalId);
+          setSelectedDetail(res.data.targetProposal);
+        } else if (capturedSelectedId) {
+          await loadProposalDetail(capturedSelectedId);
+        }
       }
       toast.success(t("admin.adaptive.p9_rollback_success"));
       await loadProposals();
     } catch (err) {
+      if (scopeEpochRef.current !== capturedScopeEpoch) return;
       const { message, isStaleConflict } = formatP9Error(err);
       setP9Error(message);
       toast.error(message);

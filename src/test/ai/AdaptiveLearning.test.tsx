@@ -352,6 +352,137 @@ describe("P9 Adaptive Batch Learning FE components and contracts", () => {
     });
   });
 
+  it("ignores stale approve response and stale 409 error refresh after switching scopes", async () => {
+    vi.spyOn(adminAdaptiveService, "getDatasetReport").mockResolvedValue({ data: mockReport() } as never);
+    const listSpy = vi
+      .spyOn(adminAdaptiveService, "listProposals")
+      .mockResolvedValue({ data: mockList() } as never);
+    const detailSpy = vi
+      .spyOn(adminAdaptiveService, "getProposalDetail")
+      .mockResolvedValue({ data: mockDetail() } as never);
+
+    let resolveApprove!: (value: unknown) => void;
+    vi.spyOn(adminAdaptiveService, "approveProposal").mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveApprove = resolve;
+        }) as never,
+    );
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <AdminAdaptiveReportPage />
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("select-proposal-btn-11111111-1111-1111-1111-111111111111")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("select-proposal-btn-11111111-1111-1111-1111-111111111111"));
+    await waitFor(() => {
+      expect(screen.getByTestId("adaptive-proposal-detail")).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId("adaptive-approve-reason-input"), {
+      target: { value: "Approve scope A" },
+    });
+    fireEvent.click(screen.getByTestId("adaptive-approve-btn"));
+    fireEvent.click(screen.getByTestId("adaptive-approve-confirm-btn"));
+
+    // Switch to scope B BEFORE approve response arrives
+    fireEvent.change(screen.getByTestId("adaptive-project-filter"), { target: { value: "99" } });
+    await waitFor(() => {
+      expect(screen.getByTestId("adaptive-detail-empty")).toBeInTheDocument();
+    });
+
+    const listCallsOnScopeB = listSpy.mock.calls.length;
+    const detailCallsOnScopeB = detailSpy.mock.calls.length;
+
+    // Late approve success from scope A resolves -> must NOT resurrect scope A detail or Activate button on scope B!
+    resolveApprove({ data: mockDetail({ status: "APPROVED", version: 2 }) });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("adaptive-detail-empty")).toBeInTheDocument();
+      expect(screen.queryByTestId("adaptive-proposal-detail")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("adaptive-activate-btn")).not.toBeInTheDocument();
+    });
+    expect(listSpy.mock.calls.length).toBe(listCallsOnScopeB);
+    expect(detailSpy.mock.calls.length).toBe(detailCallsOnScopeB);
+  });
+
+  it("ignores stale 409 error refresh and stale generate response when scope changes mid-flight", async () => {
+    vi.spyOn(adminAdaptiveService, "getDatasetReport").mockResolvedValue({ data: mockReport() } as never);
+    vi.spyOn(adminAdaptiveService, "listProposals").mockResolvedValue({ data: mockList() } as never);
+    const detailSpy = vi
+      .spyOn(adminAdaptiveService, "getProposalDetail")
+      .mockResolvedValue({ data: mockDetail() } as never);
+
+    let rejectEvaluate!: (reason: unknown) => void;
+    vi.spyOn(adminAdaptiveService, "evaluateProposal").mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectEvaluate = reject;
+        }) as never,
+    );
+
+    let resolveGenerate!: (value: unknown) => void;
+    vi.spyOn(adminAdaptiveService, "generateProposal").mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveGenerate = resolve;
+        }) as never,
+    );
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <AdminAdaptiveReportPage />
+      </I18nextProvider>,
+    );
+
+    fireEvent.change(screen.getByTestId("adaptive-project-filter"), { target: { value: "12" } });
+    fireEvent.change(screen.getByTestId("adaptive-manager-filter"), { target: { value: "3" } });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("select-proposal-btn-11111111-1111-1111-1111-111111111111")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("select-proposal-btn-11111111-1111-1111-1111-111111111111"));
+    await waitFor(() => {
+      expect(screen.getByTestId("adaptive-proposal-detail")).toBeInTheDocument();
+    });
+
+    // Trigger both evaluate (will fail 409) and generate (will resolve) on scope 12/3
+    fireEvent.click(screen.getByTestId("adaptive-evaluate-btn"));
+    fireEvent.click(screen.getByTestId("adaptive-generate-proposal-btn"));
+
+    // Immediately switch scope to project 77
+    fireEvent.change(screen.getByTestId("adaptive-project-filter"), { target: { value: "77" } });
+    await waitFor(() => {
+      expect(screen.getByTestId("adaptive-detail-empty")).toBeInTheDocument();
+    });
+    const detailCallsBeforeLateSettle = detailSpy.mock.calls.length;
+
+    rejectEvaluate({
+      response: {
+        status: 409,
+        data: {
+          status: 409,
+          message: "Stale version",
+          data: { errorCode: "STALE_PROPOSAL_VERSION", params: { expectedVersion: 1, actualVersion: 2 } },
+        },
+      },
+    });
+    resolveGenerate({ data: mockDetail({ proposalId: "99999999-9999-9999-9999-999999999999", projectId: 12 }) });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("adaptive-detail-empty")).toBeInTheDocument();
+      expect(screen.queryByTestId("adaptive-proposal-detail")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("adaptive-p9-error-banner")).not.toBeInTheDocument();
+    });
+    expect(detailSpy.mock.calls.length).toBe(detailCallsBeforeLateSettle);
+  });
+
   it("renders additive weightSource and short weightVersion on RecommendationCard and SSE formatter without leaking weights or formula", () => {
     const view: RecommendationView = {
       projectId: 12,
