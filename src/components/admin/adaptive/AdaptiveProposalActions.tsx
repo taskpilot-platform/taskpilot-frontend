@@ -7,6 +7,7 @@ import type { AdaptiveProposalDetail, AdaptiveScopeSummary } from "@/types/admin
 
 interface AdaptiveProposalActionsProps {
   learningEnabled: boolean;
+  loading?: boolean;
   detail: AdaptiveProposalDetail | null;
   scope: AdaptiveScopeSummary | null;
   projectId?: number;
@@ -28,6 +29,7 @@ type PendingConfirm = "APPROVE" | "ACTIVATE" | "ROLLBACK" | null;
 
 export function AdaptiveProposalActions({
   learningEnabled,
+  loading = false,
   detail,
   scope,
   projectId,
@@ -47,11 +49,13 @@ export function AdaptiveProposalActions({
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
 
-  // Reset confirmation and reason states whenever selected proposal or scope changes
+  // Reset confirmation, reason, and rollback target states whenever selected proposal or scope changes
   useEffect(() => {
     setPendingConfirm(null);
     setApproveReason("");
-  }, [detail?.proposalId, detail?.version, scope?.scopeRevision, projectId, managerId, mode]);
+    setRollbackTarget("__BASELINE__");
+    setRollbackReason("");
+  }, [detail?.proposalId, detail?.version, scope?.scopeId, scope?.scopeRevision, projectId, managerId, mode]);
 
   const runGuarded = async (fn: () => Promise<void>) => {
     if (submittingRef.current) {
@@ -68,23 +72,34 @@ export function AdaptiveProposalActions({
     }
   };
 
-  const canEvaluate =
-    learningEnabled &&
-    detail != null &&
-    (detail.status === "WAITING_VALIDATION" ||
-      detail.status === "REVIEWABLE" ||
-      detail.status === "NO_IMPROVEMENT") &&
-    Boolean(evalAsOfInput.trim());
-  const canApprove = learningEnabled && detail != null && detail.status === "REVIEWABLE";
-  const canActivate = learningEnabled && detail != null && detail.status === "APPROVED";
   const effectiveMode = (mode || "BALANCED").toUpperCase();
-  const canRollback =
-    learningEnabled &&
+  const detailMatchesFilter =
+    !loading &&
+    detail != null &&
+    (projectId == null || detail.projectId === projectId) &&
+    (managerId == null || detail.managerId === managerId) &&
+    (!mode || detail.heuristicMode.toUpperCase() === mode.toUpperCase());
+  const scopeMatchesFilter =
+    !loading &&
     scope != null &&
     scope.scopeId != null &&
     projectId != null &&
     managerId != null &&
-    effectiveMode === "BALANCED";
+    effectiveMode === "BALANCED" &&
+    scope.projectId === projectId &&
+    scope.managerId === managerId &&
+    (scope.heuristicMode || "").toUpperCase() === effectiveMode;
+
+  const canEvaluate =
+    learningEnabled &&
+    detailMatchesFilter &&
+    (detail.status === "WAITING_VALIDATION" ||
+      detail.status === "REVIEWABLE" ||
+      detail.status === "NO_IMPROVEMENT") &&
+    Boolean(evalAsOfInput.trim());
+  const canApprove = learningEnabled && detailMatchesFilter && detail.status === "REVIEWABLE";
+  const canActivate = learningEnabled && detailMatchesFilter && detail.status === "APPROVED";
+  const canRollback = learningEnabled && scopeMatchesFilter;
 
   return (
     <Card data-testid="adaptive-proposal-actions">

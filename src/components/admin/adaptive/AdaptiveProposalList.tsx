@@ -39,11 +39,12 @@ export function AdaptiveProposalList({
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
 
-  const learningEnabled = data?.learningEnabled ?? false;
+  const learningEnabled = !loading && (data?.learningEnabled ?? false);
   const effectiveMode = (mode || "BALANCED").toUpperCase();
   const hasExactPilotScope =
     projectId != null && managerId != null && effectiveMode === "BALANCED";
-  const canGenerate = learningEnabled && hasExactPilotScope && Boolean(cutoffAtInput.trim()) && !submitting;
+  const canGenerate =
+    !loading && data != null && learningEnabled && hasExactPilotScope && Boolean(cutoffAtInput.trim()) && !submitting;
 
   const handleGenerateClick = async () => {
     if (!canGenerate || submittingRef.current) {

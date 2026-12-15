@@ -159,11 +159,13 @@ export default function AdminAdaptiveReportPage() {
     [formatP9Error],
   );
 
-  // When scope filters change, advance scopeEpoch & detailSeq so any in-flight read OR mutation
-  // response from the previous scope cannot resurrect stale proposals/details or trigger stale refreshes.
+  // When scope filters change, advance scopeEpoch & detailSeq and immediately clear proposalList/scope,
+  // selection, and detail so stale scope A data/targets/revisions can never be used while scope B loads or fails.
   useEffect(() => {
     scopeEpochRef.current += 1;
     detailSeqRef.current += 1;
+    setProposalList(null);
+    setProposalsLoading(true);
     setSelectedProposalId(null);
     setSelectedDetail(null);
     setDetailLoading(false);
@@ -206,7 +208,7 @@ export default function AdminAdaptiveReportPage() {
 
   const handleGenerateProposal = async () => {
     const { projectId, managerId, mode } = parseScopeFilters();
-    if (projectId == null || managerId == null) return;
+    if (projectId == null || managerId == null || proposalsLoading || !proposalList) return;
     const capturedScopeEpoch = scopeEpochRef.current;
     const capturedDetailSeq = detailSeqRef.current;
     setP9Error(null);
@@ -349,6 +351,17 @@ export default function AdminAdaptiveReportPage() {
     expectedScopeRevision: number,
     reason: string,
   ) => {
+    const loadedScope = proposalList?.scope;
+    if (
+      proposalsLoading ||
+      !loadedScope ||
+      loadedScope.scopeId == null ||
+      loadedScope.projectId !== projectId ||
+      loadedScope.managerId !== managerId ||
+      (loadedScope.heuristicMode || "").toUpperCase() !== "BALANCED"
+    ) {
+      return;
+    }
     const capturedScopeEpoch = scopeEpochRef.current;
     const capturedDetailSeq = detailSeqRef.current;
     const capturedSelectedId = selectedProposalId;
@@ -688,6 +701,7 @@ export default function AdminAdaptiveReportPage() {
           <div>
             <AdaptiveProposalActions
               learningEnabled={proposalList?.learningEnabled ?? false}
+              loading={proposalsLoading}
               detail={selectedDetail}
               scope={proposalList?.scope ?? null}
               projectId={scopeFilters.projectId}

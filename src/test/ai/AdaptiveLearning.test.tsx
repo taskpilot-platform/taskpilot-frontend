@@ -483,6 +483,117 @@ describe("P9 Adaptive Batch Learning FE components and contracts", () => {
     expect(detailSpy.mock.calls.length).toBe(detailCallsBeforeLateSettle);
   });
 
+  it("clears scope summary and locks rollback/generate while a newly selected scope is loading or fails to load", async () => {
+    vi.spyOn(adminAdaptiveService, "getDatasetReport").mockResolvedValue({ data: mockReport() } as never);
+    const rollbackSpy = vi.spyOn(adminAdaptiveService, "rollbackScope").mockResolvedValue({ data: {} } as never);
+
+    let rejectScopeB!: (reason: unknown) => void;
+    const listSpy = vi.spyOn(adminAdaptiveService, "listProposals").mockImplementation((params) => {
+      if (params?.projectId === 99) {
+        return new Promise((_, reject) => {
+          rejectScopeB = reject;
+        }) as never;
+      }
+      if (params?.projectId === 100) {
+        return Promise.resolve({
+          data: mockList({
+            scope: {
+              scopeId: "scope-100",
+              projectId: 100,
+              managerId: 3,
+              heuristicMode: "BALANCED",
+              activeProposalId: null,
+              activeWeightVersion: "baseline-v1",
+              scopeRevision: 2,
+              updatedAt: "2026-12-15T00:00:00Z",
+              rollbackTargets: [],
+            },
+          }),
+        }) as never;
+      }
+      return Promise.resolve({
+        data: mockList({
+          scope: {
+            scopeId: "scope-12",
+            projectId: 12,
+            managerId: 3,
+            heuristicMode: "BALANCED",
+            activeProposalId: "11111111-1111-1111-1111-111111111111",
+            activeWeightVersion: "adaptive:11111111-1111-1111-1111-111111111111",
+            scopeRevision: 7,
+            updatedAt: "2026-12-15T00:00:00Z",
+            rollbackTargets: [],
+          },
+        }),
+      }) as never;
+    });
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <AdminAdaptiveReportPage />
+      </I18nextProvider>,
+    );
+
+    // Load Scope A (project 12, manager 3, scopeRevision 7)
+    fireEvent.change(screen.getByTestId("adaptive-project-filter"), { target: { value: "12" } });
+    fireEvent.change(screen.getByTestId("adaptive-manager-filter"), { target: { value: "3" } });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("adaptive-scope-revision")).toHaveTextContent("7");
+      expect(screen.getByTestId("adaptive-generate-proposal-btn")).toBeEnabled();
+    });
+
+    // Switch project 12 -> 99 while listProposals(99) stays PENDING
+    fireEvent.change(screen.getByTestId("adaptive-project-filter"), { target: { value: "99" } });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("adaptive-scope-summary")).not.toBeInTheDocument();
+      expect(screen.getByTestId("adaptive-generate-proposal-btn")).toBeDisabled();
+      expect(screen.getByTestId("adaptive-rollback-btn")).toBeDisabled();
+    });
+
+    // Attempting rollback during pending load must NOT fire API with stale revision 7
+    fireEvent.change(screen.getByTestId("adaptive-rollback-reason-input"), {
+      target: { value: "Should be blocked during pending load" },
+    });
+    fireEvent.click(screen.getByTestId("adaptive-rollback-btn"));
+    expect(rollbackSpy).not.toHaveBeenCalled();
+
+    // Now fail Scope B load -> rollback & generate must REMAIN disabled and Scope A summary stays cleared
+    rejectScopeB({ response: { status: 500, data: { message: "Scope 99 load failed" } } });
+    await waitFor(() => {
+      expect(screen.getByTestId("adaptive-p9-error-banner")).toBeInTheDocument();
+      expect(screen.queryByTestId("adaptive-scope-summary")).not.toBeInTheDocument();
+      expect(screen.getByTestId("adaptive-rollback-btn")).toBeDisabled();
+      expect(screen.getByTestId("adaptive-generate-proposal-btn")).toBeDisabled();
+    });
+    expect(rollbackSpy).not.toHaveBeenCalled();
+
+    // Switch to Scope C (project 100, scopeRevision 2) -> once loaded & matching, rollback uses scope 100 revision 2
+    fireEvent.change(screen.getByTestId("adaptive-project-filter"), { target: { value: "100" } });
+    await waitFor(() => {
+      expect(screen.getByTestId("adaptive-scope-revision")).toHaveTextContent("2");
+    });
+
+    fireEvent.change(screen.getByTestId("adaptive-rollback-reason-input"), {
+      target: { value: "Valid rollback on scope 100" },
+    });
+    fireEvent.click(screen.getByTestId("adaptive-rollback-btn"));
+    fireEvent.click(screen.getByTestId("adaptive-rollback-confirm-btn"));
+
+    await waitFor(() => {
+      expect(rollbackSpy).toHaveBeenCalledTimes(1);
+      expect(rollbackSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 100,
+          managerId: 3,
+          expectedScopeRevision: 2,
+        }),
+      );
+    });
+    expect(listSpy).toHaveBeenCalled();
+  });
+
   it("renders additive weightSource and short weightVersion on RecommendationCard and SSE formatter without leaking weights or formula", () => {
     const view: RecommendationView = {
       projectId: 12,
