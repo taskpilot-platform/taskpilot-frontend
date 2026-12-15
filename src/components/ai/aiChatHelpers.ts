@@ -358,11 +358,29 @@ export function recommendationPerformanceText(candidate: RecommendedCandidateVie
   return i18n.t("copilot.recommendation.performance_unavailable");
 }
 
+export function formatShortWeightVersion(weightVersion?: string | null): string | null {
+  if (!weightVersion || !weightVersion.trim()) return null;
+  const trimmed = weightVersion.trim();
+  if (trimmed.startsWith("adaptive:") && trimmed.length > 17) {
+    return `${trimmed.slice(0, 17)}`;
+  }
+  return trimmed;
+}
+
 export function formatRecommendationView(view: RecommendationView): string {
   const lines: string[] = [];
   lines.push(`### ${i18n.t("copilot.recommendation.title")}`);
   if (view.heuristicMode) {
     lines.push(`- **${i18n.t("copilot.recommendation.mode_label", { mode: view.heuristicMode })}**`);
+  }
+  const shortVersion = formatShortWeightVersion(view.weightVersion);
+  if (view.weightSource || shortVersion) {
+    const sourceLabel =
+      view.weightSource === "ADAPTIVE"
+        ? i18n.t("copilot.recommendation.weight_source_adaptive")
+        : i18n.t("copilot.recommendation.weight_source_baseline");
+    const detail = shortVersion ? `${sourceLabel} (${shortVersion})` : sourceLabel;
+    lines.push(`- **${i18n.t("copilot.recommendation.weight_source_label", { source: detail })}**`);
   }
   if (view.requiredSkills && view.requiredSkills.length > 0) {
     lines.push(`- **${i18n.t("copilot.recommendation.skills_label", { skills: view.requiredSkills.join(", ") })}**`);

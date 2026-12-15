@@ -7,8 +7,10 @@ import { hasObservedTaskVersion, isTaskVersionConflictError } from "@/lib/projec
 import { taskService } from "@/services/task.service";
 import { projectService } from "@/services/project.service";
 import { profileService } from "@/services/profile.service";
+import { aiService } from "@/services/ai.service";
 import type { TaskDetailDto } from "@/types/task";
 import type { ProjectMember } from "@/types/project";
+import type { RecommendationView } from "@/components/ai/aiChatTypes";
 
 import { TaskHeader } from "@/components/tasks/TaskHeader";
 import { TaskTitleSection } from "@/components/tasks/TaskTitleSection";
@@ -17,7 +19,8 @@ import { SubtaskTreeSection } from "@/components/tasks/SubtaskTreeSection";
 import { TaskMetadataSidebar, type TaskSidebarPatchPayload } from "@/components/tasks/TaskMetadataSidebar";
 import { TaskWorkflowPanel } from "@/components/tasks/TaskWorkflowPanel";
 import { ActivityTimeline } from "@/components/tasks/ActivityTimeline";
-import { ArrowLeft } from "lucide-react";
+import { RecommendationCard } from "@/components/ai/RecommendationCard";
+import { ArrowLeft, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
@@ -33,6 +36,8 @@ export default function TaskDetailPage() {
   const [projectTimezoneId, setProjectTimezoneId] = useState<string | undefined>(undefined);
   const [isReadOnly, setIsReadOnly] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [recommendationView, setRecommendationView] = useState<RecommendationView | null>(null);
+  const [recommending, setRecommending] = useState(false);
 
   const currentProjectId = Number(projectId);
   const currentTaskId = Number(taskId);
@@ -273,6 +278,44 @@ export default function TaskDetailPage() {
               isReadOnly={isReadOnly}
               onWorkflowChanged={reloadTaskDetail}
             />
+
+            {isManager && !isReadOnly && (
+              <div className="rounded-xl border border-border/70 bg-muted/20 p-4 space-y-3" data-testid="task-ai-recommend-section">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-semibold flex items-center gap-1.5">
+                    <Sparkles className="h-4 w-4 text-primary" />
+                    <span>{t("copilot.recommendation.candidates_list_title")}</span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={recommending}
+                    data-testid="task-recommend-assignee-btn"
+                    onClick={async () => {
+                      setRecommending(true);
+                      try {
+                        const res = await aiService.recommendAssignment({
+                          projectId: task.projectId,
+                          taskId: task.id,
+                          requiredSkills: (taskDetail.requiredSkills || []).map((s) => s.name),
+                          taskTitle: task.title,
+                        });
+                        setRecommendationView(res);
+                      } catch (err) {
+                        toast.error(getApiErrorMessage(err));
+                      } finally {
+                        setRecommending(false);
+                      }
+                    }}
+                  >
+                    <Sparkles className="h-3.5 w-3.5 mr-1.5" />
+                    {recommending ? "..." : "Recommend Assignee"}
+                  </Button>
+                </div>
+                {recommendationView && <RecommendationCard view={recommendationView} />}
+              </div>
+            )}
 
             <SubtaskTreeSection
               subtasks={subtasks}

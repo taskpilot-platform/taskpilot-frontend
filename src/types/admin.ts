@@ -165,3 +165,222 @@ export interface AdaptiveJournalReplayResult {
   pendingCount: number;
   failedCount: number;
 }
+
+export type AdaptiveBatchProposalStatus =
+  | "WAITING_VALIDATION"
+  | "REVIEWABLE"
+  | "NO_IMPROVEMENT"
+  | "APPROVED"
+  | "ACTIVE"
+  | "SUPERSEDED"
+  | "INVALIDATED";
+
+export type AdaptiveBatchAuditEventType =
+  | "GENERATE"
+  | "EVALUATE"
+  | "APPROVE"
+  | "ACTIVATE"
+  | "ROLLBACK"
+  | "INVALIDATE";
+
+export interface AdaptiveWeightVector {
+  fitWeight: number;
+  loadWeight: number;
+  performanceWeight: number;
+}
+
+export interface AdaptivePartitionMetrics {
+  sampleCount: number;
+  baselineTop1Count: number;
+  baselineTop1Accuracy: number;
+  baselineMrr: number;
+  candidateTop1Count: number;
+  candidateTop1Accuracy: number;
+  candidateMrr: number;
+  top1DeltaCount: number;
+  top1Delta: number;
+  mrrDelta: number;
+  rankingChangedCount: number;
+  defaultPerformanceSampleCount: number;
+}
+
+export interface AdaptiveRollbackTarget {
+  proposalId: string;
+  weightVersion: string;
+  status: AdaptiveBatchProposalStatus;
+  activatedAt: string | null;
+  candidateWeights: AdaptiveWeightVector;
+}
+
+export interface AdaptiveScopeSummary {
+  scopeId: string | null;
+  projectId: number | null;
+  managerId: number | null;
+  heuristicMode: string;
+  activeProposalId: string | null;
+  activeWeightVersion: string;
+  scopeRevision: number;
+  updatedAt: string | null;
+  rollbackTargets: AdaptiveRollbackTarget[];
+}
+
+export interface AdaptiveProposalAuditEvent {
+  eventId: string;
+  proposalId: string | null;
+  eventType: AdaptiveBatchAuditEventType;
+  actorUserId: number | null;
+  occurredAt: string;
+  reason: string | null;
+  oldActiveProposalId: string | null;
+  newActiveProposalId: string | null;
+  oldScopeRevision: number | null;
+  newScopeRevision: number | null;
+}
+
+export interface AdaptiveProposalSummary {
+  proposalId: string;
+  scopeId: string;
+  projectId: number;
+  managerId: number;
+  heuristicMode: string;
+  status: AdaptiveBatchProposalStatus;
+  weightVersion: string;
+  baselineFingerprint: string;
+  baselineWeights: AdaptiveWeightVector;
+  candidateWeights: AdaptiveWeightVector;
+  candidateDiffersFromBaseline: boolean;
+  cutoffAt: string;
+  evaluationAsOf: string | null;
+  trainSampleCount: number;
+  validationSampleCount: number;
+  trainMetrics: AdaptivePartitionMetrics | null;
+  validationMetrics: AdaptivePartitionMetrics | null;
+  gateReason: string | null;
+  holdoutReused: boolean;
+  everActivated: boolean;
+  activeInScope: boolean;
+  version: number;
+  scopeRevision: number;
+  createdAt: string;
+  evaluatedAt: string | null;
+  approvedAt: string | null;
+  activatedAt: string | null;
+  invalidatedAt: string | null;
+  invalidationReason: string | null;
+}
+
+export interface AdaptiveProposalDetail {
+  proposalId: string;
+  scopeId: string;
+  projectId: number;
+  managerId: number;
+  heuristicMode: string;
+  status: AdaptiveBatchProposalStatus;
+  weightVersion: string;
+  baselineFingerprint: string;
+  manifestVersion: string;
+  scorerVersion: string;
+  normalizationVersion: string;
+  algorithmVersion: string;
+  evaluationPolicyVersion: string;
+  baselineWeights: AdaptiveWeightVector;
+  candidateWeights: AdaptiveWeightVector;
+  baselineAlpha: number;
+  selectedAlpha: number;
+  l1Distance: number;
+  candidateDiffersFromBaseline: boolean;
+  cutoffAt: string;
+  evaluationAsOf: string | null;
+  trainSampleCount: number;
+  validationSampleCount: number;
+  trainManifestSha256: string;
+  validationManifestSha256: string | null;
+  manifestSha256: string;
+  trainMetrics: AdaptivePartitionMetrics | null;
+  validationMetrics: AdaptivePartitionMetrics | null;
+  exclusions: Record<string, number>;
+  limitations: string[];
+  gateReason: string | null;
+  holdoutReused: boolean;
+  everActivated: boolean;
+  activeInScope: boolean;
+  createdByUserId: number | null;
+  createdAt: string;
+  evaluatedByUserId: number | null;
+  evaluatedAt: string | null;
+  approvedByUserId: number | null;
+  approvedAt: string | null;
+  approvalReason: string | null;
+  activatedByUserId: number | null;
+  activatedAt: string | null;
+  invalidatedAt: string | null;
+  invalidationReason: string | null;
+  version: number;
+  scopeRevision: number;
+  learningEnabled: boolean;
+  auditEvents: AdaptiveProposalAuditEvent[];
+}
+
+export interface AdaptiveProposalListResponse {
+  learningEnabled: boolean;
+  currentBaselineFingerprint: string | null;
+  scope: AdaptiveScopeSummary | null;
+  proposals: AdaptiveProposalSummary[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface GenerateAdaptiveProposalRequest {
+  projectId: number;
+  managerId: number;
+  mode: string;
+  cutoffAt: string;
+  idempotencyKey: string;
+  expectedBaselineFingerprint?: string | null;
+}
+
+export interface EvaluateAdaptiveProposalRequest {
+  evaluationAsOf: string;
+  expectedVersion: number;
+  idempotencyKey: string;
+}
+
+export interface ApproveAdaptiveProposalRequest {
+  expectedVersion: number;
+  idempotencyKey: string;
+  reason: string;
+}
+
+export interface ActivateAdaptiveProposalRequest {
+  expectedVersion: number;
+  expectedScopeRevision: number;
+  idempotencyKey: string;
+}
+
+export interface RollbackAdaptiveScopeRequest {
+  projectId: number;
+  managerId: number;
+  mode: string;
+  targetProposalId: string | null;
+  expectedScopeRevision: number;
+  idempotencyKey: string;
+  reason: string;
+}
+
+export interface RollbackAdaptiveScopeResponse {
+  scope: AdaptiveScopeSummary;
+  previousActiveProposalId: string | null;
+  currentActiveProposalId: string | null;
+  currentWeightVersion: string;
+  rolledBackToBaseline: boolean;
+  targetProposal: AdaptiveProposalDetail | null;
+}
+
+export interface AdaptiveApiErrorInfo {
+  errorCode: string | null;
+  params: Record<string, unknown>;
+  status: number | null;
+  fallbackMessage: string;
+}
