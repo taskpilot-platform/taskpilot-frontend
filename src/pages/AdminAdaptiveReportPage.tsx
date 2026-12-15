@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
 import { ShieldCheck, RefreshCw, AlertTriangle, CheckCircle2, RotateCcw } from "lucide-react";
@@ -6,9 +6,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { adminAdaptiveService } from "@/services/admin.service";
-import { getApiErrorMessage } from "@/lib/http";
-import type { AdaptiveDatasetQualityReport } from "@/types/admin";
+import { adminAdaptiveService, extractAdaptiveApiError } from "@/services/admin.service";
+import { createRequestId, getApiErrorMessage } from "@/lib/http";
+import type {
+  AdaptiveDatasetQualityReport,
+  AdaptiveProposalDetail,
+  AdaptiveProposalListResponse,
+} from "@/types/admin";
+import { AdaptiveProposalList } from "@/components/admin/adaptive/AdaptiveProposalList";
+import { AdaptiveProposalDetail as AdaptiveProposalDetailView } from "@/components/admin/adaptive/AdaptiveProposalDetail";
+import { AdaptiveProposalActions } from "@/components/admin/adaptive/AdaptiveProposalActions";
 
 const MODE_OPTIONS = ["", "BALANCED", "URGENT", "TRAINING"] as const;
 
@@ -18,38 +25,156 @@ export default function AdminAdaptiveReportPage() {
   const [managerIdInput, setManagerIdInput] = useState("");
   const [modeInput, setModeInput] = useState("");
   const [limitInput, setLimitInput] = useState("50");
+  const [cutoffAtInput, setCutoffAtInput] = useState(() =>
+    new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+  );
+
   const [report, setReport] = useState<AdaptiveDatasetQualityReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [replaying, setReplaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // P9 Adaptive Batch Learning state with scope-change race guards
+  const [proposalList, setProposalList] = useState<AdaptiveProposalListResponse | null>(null);
+  const [proposalsLoading, setProposalsLoading] = useState(false);
+  const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<AdaptiveProposalDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [p9Error, setP9Error] = useState<string | null>(null);
+
+  const reportSeqRef = useRef(0);
+  const proposalListSeqRef = useRef(0);
+  const detailSeqRef = useRef(0);
+
+  const parseScopeFilters = useCallback(() => {
+    const parsedProject = projectIdInput.trim() ? Number(projectIdInput.trim()) : undefined;
+    const parsedManager = managerIdInput.trim() ? Number(managerIdInput.trim()) : undefined;
+    const parsedLimit = limitInput.trim() ? Math.max(1, Math.min(200, Number(limitInput.trim()) || 50)) : 50;
+    return {
+      projectId: parsedProject != null && Number.isFinite(parsedProject) ? parsedProject : undefined,
+      managerId: parsedManager != null && Number.isFinite(parsedManager) ? parsedManager : undefined,
+      mode: modeInput || undefined,
+      limit: parsedLimit,
+    };
+  }, [projectIdInput, managerIdInput, modeInput, limitInput]);
+
+  const formatP9Error = useCallback(
+    (err: unknown): { message: string; isStaleConflict: boolean } => {
+      const parsed = extractAdaptiveApiError(err);
+      const isStaleConflict =
+        parsed.errorCode === "STALE_PROPOSAL_VERSION" ||
+        parsed.errorCode === "STALE_SCOPE_REVISION" ||
+        parsed.errorCode === "BASELINE_DRIFT";
+      if (parsed.errorCode) {
+        const key = `admin.adaptive.p9_errors.${parsed.errorCode}`;
+        const translated = t(key, parsed.params);
+        if (translated && translated !== key) {
+          return { message: translated, isStaleConflict };
+        }
+      }
+      return { message: parsed.fallbackMessage || t("admin.adaptive.load_error"), isStaleConflict };
+    },
+    [t],
+  );
+
   const loadReport = useCallback(async () => {
+    const seq = ++reportSeqRef.current;
     setLoading(true);
     setError(null);
     try {
-      const parsedProject = projectIdInput.trim() ? Number(projectIdInput.trim()) : undefined;
-      const parsedManager = managerIdInput.trim() ? Number(managerIdInput.trim()) : undefined;
-      const parsedLimit = limitInput.trim() ? Math.max(1, Math.min(200, Number(limitInput.trim()) || 50)) : 50;
-
+      const { projectId, managerId, mode, limit } = parseScopeFilters();
       const res = await adminAdaptiveService.getDatasetReport({
-        projectId: Number.isFinite(parsedProject) ? parsedProject : undefined,
-        managerId: Number.isFinite(parsedManager) ? parsedManager : undefined,
-        mode: modeInput || undefined,
+        projectId,
+        managerId,
+        mode,
         page: 0,
-        limit: parsedLimit,
+        limit,
       });
+      if (seq !== reportSeqRef.current) return;
       setReport(res.data);
     } catch (err) {
+      if (seq !== reportSeqRef.current) return;
       const msg = getApiErrorMessage(err) || t("admin.adaptive.load_error");
       setError(msg);
     } finally {
-      setLoading(false);
+      if (seq === reportSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [projectIdInput, managerIdInput, modeInput, limitInput, t]);
+  }, [parseScopeFilters, t]);
 
+  const loadProposals = useCallback(
+    async (options?: { preserveError?: boolean }) => {
+      const seq = ++proposalListSeqRef.current;
+      setProposalsLoading(true);
+      if (!options?.preserveError) {
+        setP9Error(null);
+      }
+      try {
+        const { projectId, managerId, mode } = parseScopeFilters();
+        const res = await adminAdaptiveService.listProposals({
+          projectId,
+          managerId,
+          mode,
+          page: 0,
+          size: 20,
+        });
+        if (seq !== proposalListSeqRef.current) return;
+        setProposalList(res.data);
+      } catch (err) {
+        if (seq !== proposalListSeqRef.current) return;
+        setP9Error(formatP9Error(err).message);
+      } finally {
+        if (seq === proposalListSeqRef.current) {
+          setProposalsLoading(false);
+        }
+      }
+    },
+    [parseScopeFilters, formatP9Error],
+  );
+
+  const loadProposalDetail = useCallback(
+    async (proposalId: string, options?: { preserveError?: boolean }) => {
+      const seq = ++detailSeqRef.current;
+      setSelectedProposalId(proposalId);
+      setDetailLoading(true);
+      if (!options?.preserveError) {
+        setP9Error(null);
+      }
+      try {
+        const res = await adminAdaptiveService.getProposalDetail(proposalId);
+        if (seq !== detailSeqRef.current) return;
+        setSelectedDetail(res.data);
+      } catch (err) {
+        if (seq !== detailSeqRef.current) return;
+        setP9Error(formatP9Error(err).message);
+      } finally {
+        if (seq === detailSeqRef.current) {
+          setDetailLoading(false);
+        }
+      }
+    },
+    [formatP9Error],
+  );
+
+  // When scope filters change, immediately drop stale selection/detail and invalidate in-flight detail requests
   useEffect(() => {
-    loadReport();
-  }, [loadReport]);
+    detailSeqRef.current += 1;
+    setSelectedProposalId(null);
+    setSelectedDetail(null);
+    setDetailLoading(false);
+    setP9Error(null);
+    void loadReport();
+    void loadProposals();
+  }, [loadReport, loadProposals]);
+
+  const handleRefreshAll = () => {
+    void loadReport();
+    void loadProposals();
+    if (selectedProposalId) {
+      void loadProposalDetail(selectedProposalId);
+    }
+  };
 
   const handleReplay = async () => {
     setReplaying(true);
@@ -70,6 +195,154 @@ export default function AdminAdaptiveReportPage() {
     }
   };
 
+  const handleGenerateProposal = async () => {
+    const { projectId, managerId, mode } = parseScopeFilters();
+    if (projectId == null || managerId == null) return;
+    setP9Error(null);
+    try {
+      const res = await adminAdaptiveService.generateProposal({
+        projectId,
+        managerId,
+        mode: (mode || "BALANCED").toUpperCase(),
+        cutoffAt: cutoffAtInput.trim(),
+        idempotencyKey: createRequestId(),
+        expectedBaselineFingerprint: proposalList?.currentBaselineFingerprint ?? undefined,
+      });
+      setSelectedProposalId(res.data.proposalId);
+      setSelectedDetail(res.data);
+      toast.success(t("admin.adaptive.p9_generate_success"));
+      await loadProposals();
+    } catch (err) {
+      const { message, isStaleConflict } = formatP9Error(err);
+      setP9Error(message);
+      toast.error(message);
+      if (isStaleConflict) {
+        await loadProposals({ preserveError: true });
+      }
+    }
+  };
+
+  const handleEvaluateProposal = async (
+    proposalId: string,
+    evaluationAsOf: string,
+    expectedVersion: number,
+  ) => {
+    setP9Error(null);
+    try {
+      const res = await adminAdaptiveService.evaluateProposal(proposalId, {
+        evaluationAsOf,
+        expectedVersion,
+        idempotencyKey: createRequestId(),
+      });
+      setSelectedDetail(res.data);
+      toast.success(t("admin.adaptive.p9_evaluate_success"));
+      await loadProposals();
+    } catch (err) {
+      const { message, isStaleConflict } = formatP9Error(err);
+      setP9Error(message);
+      toast.error(message);
+      if (isStaleConflict) {
+        await Promise.all([
+          loadProposals({ preserveError: true }),
+          loadProposalDetail(proposalId, { preserveError: true }),
+        ]);
+      }
+    }
+  };
+
+  const handleApproveProposal = async (
+    proposalId: string,
+    expectedVersion: number,
+    reason: string,
+  ) => {
+    setP9Error(null);
+    try {
+      const res = await adminAdaptiveService.approveProposal(proposalId, {
+        expectedVersion,
+        idempotencyKey: createRequestId(),
+        reason,
+      });
+      setSelectedDetail(res.data);
+      toast.success(t("admin.adaptive.p9_approve_success"));
+      await loadProposals();
+    } catch (err) {
+      const { message, isStaleConflict } = formatP9Error(err);
+      setP9Error(message);
+      toast.error(message);
+      if (isStaleConflict) {
+        await Promise.all([
+          loadProposals({ preserveError: true }),
+          loadProposalDetail(proposalId, { preserveError: true }),
+        ]);
+      }
+    }
+  };
+
+  const handleActivateProposal = async (
+    proposalId: string,
+    expectedVersion: number,
+    expectedScopeRevision: number,
+  ) => {
+    setP9Error(null);
+    try {
+      const res = await adminAdaptiveService.activateProposal(proposalId, {
+        expectedVersion,
+        expectedScopeRevision,
+        idempotencyKey: createRequestId(),
+      });
+      setSelectedDetail(res.data);
+      toast.success(t("admin.adaptive.p9_activate_success"));
+      await loadProposals();
+    } catch (err) {
+      const { message, isStaleConflict } = formatP9Error(err);
+      setP9Error(message);
+      toast.error(message);
+      if (isStaleConflict) {
+        await Promise.all([
+          loadProposals({ preserveError: true }),
+          loadProposalDetail(proposalId, { preserveError: true }),
+        ]);
+      }
+    }
+  };
+
+  const handleRollbackScope = async (
+    projectId: number,
+    managerId: number,
+    targetProposalId: string | null,
+    expectedScopeRevision: number,
+    reason: string,
+  ) => {
+    setP9Error(null);
+    try {
+      const res = await adminAdaptiveService.rollbackScope({
+        projectId,
+        managerId,
+        mode: "BALANCED",
+        targetProposalId,
+        expectedScopeRevision,
+        idempotencyKey: createRequestId(),
+        reason,
+      });
+      if (res.data.targetProposal) {
+        setSelectedProposalId(res.data.targetProposal.proposalId);
+        setSelectedDetail(res.data.targetProposal);
+      } else if (selectedProposalId) {
+        await loadProposalDetail(selectedProposalId);
+      }
+      toast.success(t("admin.adaptive.p9_rollback_success"));
+      await loadProposals();
+    } catch (err) {
+      const { message, isStaleConflict } = formatP9Error(err);
+      setP9Error(message);
+      toast.error(message);
+      if (isStaleConflict) {
+        await loadProposals({ preserveError: true });
+      }
+    }
+  };
+
+  const scopeFilters = parseScopeFilters();
   const exclusionEntries = report ? Object.entries(report.exclusionBreakdown ?? {}) : [];
 
   return (
@@ -97,7 +370,7 @@ export default function AdminAdaptiveReportPage() {
           <Button
             type="button"
             size="sm"
-            onClick={loadReport}
+            onClick={handleRefreshAll}
             disabled={loading}
             data-testid="adaptive-refresh-btn"
           >
@@ -114,7 +387,8 @@ export default function AdminAdaptiveReportPage() {
             className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end"
             onSubmit={(e) => {
               e.preventDefault();
-              loadReport();
+              void loadReport();
+              void loadProposals();
             }}
           >
             <div>
@@ -334,6 +608,56 @@ export default function AdminAdaptiveReportPage() {
           </Card>
         </>
       )}
+
+      {/* P9 Adaptive Batch Weight Learning Section */}
+      <section className="space-y-4 pt-2 border-t" data-testid="adaptive-p9-section">
+        <div>
+          <h2 className="text-xl font-bold tracking-tight">{t("admin.adaptive.p9_section_title")}</h2>
+          <p className="text-xs text-muted-foreground mt-0.5">{t("admin.adaptive.p9_section_desc")}</p>
+        </div>
+
+        {p9Error && (
+          <div
+            data-testid="adaptive-p9-error-banner"
+            className="rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-xs text-destructive"
+          >
+            {p9Error}
+          </div>
+        )}
+
+        <AdaptiveProposalList
+          data={proposalList}
+          loading={proposalsLoading}
+          selectedProposalId={selectedProposalId}
+          projectId={scopeFilters.projectId}
+          managerId={scopeFilters.managerId}
+          mode={scopeFilters.mode}
+          cutoffAtInput={cutoffAtInput}
+          onCutoffAtChange={setCutoffAtInput}
+          onGenerate={handleGenerateProposal}
+          onSelectProposal={(id) => void loadProposalDetail(id)}
+        />
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="lg:col-span-2">
+            <AdaptiveProposalDetailView detail={selectedDetail} loading={detailLoading} />
+          </div>
+          <div>
+            <AdaptiveProposalActions
+              learningEnabled={proposalList?.learningEnabled ?? false}
+              detail={selectedDetail}
+              scope={proposalList?.scope ?? null}
+              projectId={scopeFilters.projectId}
+              managerId={scopeFilters.managerId}
+              mode={scopeFilters.mode}
+              onEvaluate={handleEvaluateProposal}
+              onApprove={handleApproveProposal}
+              onActivate={handleActivateProposal}
+              onRollback={handleRollbackScope}
+            />
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
