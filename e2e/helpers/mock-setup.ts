@@ -1,4 +1,7 @@
-import { Page } from "@playwright/test";
+import type { ProjectFile, ProjectChatMessage } from "../../src/types/collab";
+import type { ProjectMeetingDto } from "../../src/types/meeting";
+
+import type { Page } from "@playwright/test";
 
 export interface MockUser {
   id: number;
@@ -31,9 +34,9 @@ export async function setupWorkspaceMocks(
     user?: MockUser;
     isManager?: boolean;
     isArchived?: boolean;
-    initialFiles?: any[];
-    initialMessages?: any[];
-    initialMeetings?: any[];
+    initialFiles?: ProjectFile[];
+    initialMessages?: Array<Partial<ProjectChatMessage>>;
+    initialMeetings?: Array<Partial<ProjectMeetingDto> & { id: number; status: string }>;
     language?: "en" | "vi";
   } = {}
 ) {
@@ -41,8 +44,8 @@ export async function setupWorkspaceMocks(
   const isManager = options.isManager ?? true;
   const isArchived = options.isArchived ?? false;
   let files = options.initialFiles || [];
-  let messages = options.initialMessages || [];
-  let meetings = options.initialMeetings || [];
+  const messages = options.initialMessages || [];
+  const meetings = options.initialMeetings || [];
 
   // Seed localStorage with valid auth token before page load
   await page.addInitScript(
@@ -437,7 +440,7 @@ export async function setupWorkspaceMocks(
 
   // Mock Active Meeting API
   await page.route(/\/(?:api\/)?v1\/projects\/100\/meetings\/active(\?.*)?$/, async (route) => {
-    const active = meetings.find((m: any) => m.status === "ACTIVE") || null;
+    const active = meetings.find((m) => m.status === "ACTIVE") || null;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -454,7 +457,7 @@ export async function setupWorkspaceMocks(
     const url = route.request().url();
     const match = url.match(/\/meetings\/(\d+)\/join/);
     const meetingId = match ? parseInt(match[1]) : 1;
-    const meeting = meetings.find((m: any) => m.id === meetingId) || {
+    const meeting = meetings.find((m) => m.id === meetingId) || {
       id: meetingId,
       projectId: 100,
       title: "Sprint Planning",
@@ -533,7 +536,7 @@ export async function setupWorkspaceMocks(
     const url = route.request().url();
     const match = url.match(/\/meetings\/(\d+)\/end/);
     const meetingId = match ? parseInt(match[1]) : 1;
-    const meeting = meetings.find((m: any) => m.id === meetingId);
+    const meeting = meetings.find((m) => m.id === meetingId);
     if (meeting) {
       meeting.status = "ENDED";
       meeting.endedAt = new Date().toISOString();
@@ -583,7 +586,7 @@ export async function setupWorkspaceMocks(
       const statusParam = url.searchParams.get("status");
       let filtered = [...meetings];
       if (statusParam) {
-        filtered = filtered.filter((m: any) => m.status === statusParam);
+        filtered = filtered.filter((m) => m.status === statusParam);
       }
       await route.fulfill({
         status: 200,
