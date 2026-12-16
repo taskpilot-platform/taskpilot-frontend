@@ -959,6 +959,17 @@ export function LiveMeetingRoom({
   const applyBlurPreset = async (preset: BlurPreset) => {
     setIsBlurMenuOpen(false);
     if (preset === "off") {
+      try {
+        const cameraTrack = rawWebcamStreamRef.current?.getVideoTracks()[0];
+        const published = roomRef.current?.localParticipant.getTrackPublication(Track.Source.Camera)?.track;
+        if (cameraTrack && published && typeof published.replaceTrack === "function") {
+          await published.replaceTrack(cameraTrack, true);
+        }
+      } catch (error) {
+        console.warn("Unable to restore the unprocessed camera track:", error);
+        toast.warning(t("meetings.blur_error", { defaultValue: "Không thể khởi tạo làm mờ nền" }));
+        return;
+      }
       captionSessionRef.current?.stop();
     captionSessionRef.current = null;
     videoBackgroundBlurService.stop();
@@ -1002,13 +1013,13 @@ export function LiveMeetingRoom({
       // Attempt swapping LiveKit track if available
       if (roomRef.current?.localParticipant) {
         const pub = roomRef.current.localParticipant.getTrackPublication(Track.Source.Camera);
-        if (pub?.track && typeof (pub.track as any).restartTrack === "function") {
+        if (pub?.track && typeof pub.track.replaceTrack === "function") {
           const newVideoTrack = processed.getVideoTracks()[0];
           if (newVideoTrack) {
             try {
-              await (pub.track as any).restartTrack({ track: newVideoTrack });
+              await pub.track.replaceTrack(newVideoTrack, true);
             } catch (trackErr) {
-              console.warn("LiveKit track restart fallback:", trackErr);
+              console.warn("LiveKit track replacement fallback:", trackErr);
             }
           }
         }

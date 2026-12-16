@@ -1,3 +1,6 @@
+import { Room, Track, type LocalTrackPublication } from "livekit-client";
+import { type ResultsListener, type InputMap } from "@mediapipe/selfie_segmentation";
+import type { MeetingTokenResponse } from "@/types/meeting";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
@@ -11,6 +14,8 @@ import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { meetingService } from "@/services/meeting.service";
 
 vi.mock("livekit-client", () => import("../../../e2e/helpers/livekit-sdk-stub"));
+
+const segmenterState = vi.hoisted(() => ({ fail: false }));
 
 // Mock services
 vi.mock("@/services/meeting.service", () => ({
@@ -39,19 +44,20 @@ vi.mock("@/services/project-files.service", () => ({
 vi.mock("@mediapipe/selfie_segmentation", () => {
   return {
     SelfieSegmentation: class MockSelfieSegmentation {
-      private onResultsCallback: any = null;
-      setOptions = vi.fn();
+      private onResultsCallback: ResultsListener | null = null;
+      setOptions = vi.fn(() => { if (segmenterState.fail) throw new Error("MediaPipe unavailable"); });
       initialize = vi.fn().mockResolvedValue(undefined);
       close = vi.fn().mockResolvedValue(undefined);
       reset = vi.fn();
-      onResults(callback: any) {
+      onResults(callback: ResultsListener) {
         this.onResultsCallback = callback;
       }
-      send = vi.fn().mockImplementation(async ({ image }: any) => {
+      send = vi.fn().mockImplementation(async (_inputs: InputMap) => {
+        void _inputs;
         if (this.onResultsCallback) {
           this.onResultsCallback({
-            image,
-            segmentationMask: image,
+            image: document.createElement("canvas"),
+            segmentationMask: document.createElement("canvas"),
           });
         }
       });
@@ -62,6 +68,7 @@ vi.mock("@mediapipe/selfie_segmentation", () => {
 // Mock HTMLMediaElement & Canvas captureStream
 beforeEach(() => {
   vi.clearAllMocks();
+  segmenterState.fail = false;
 
   // Mock HTMLCanvasElement 2D context
   HTMLCanvasElement.prototype.getContext = vi.fn().mockReturnValue({
@@ -105,7 +112,7 @@ beforeEach(() => {
   HTMLVideoElement.prototype.pause = vi.fn();
 
   // Mock HTMLCanvasElement.prototype.captureStream
-  (HTMLCanvasElement.prototype as any).captureStream = vi.fn().mockReturnValue({
+  HTMLCanvasElement.prototype.captureStream = vi.fn().mockReturnValue({
     getTracks: () => [{ kind: "video", stop: vi.fn(), readyState: "live" }],
     getVideoTracks: () => [{ kind: "video", stop: vi.fn(), readyState: "live" }],
   });
@@ -203,23 +210,20 @@ describe("VideoBackgroundBlurService Unit Tests", () => {
       getVideoTracks: () => [mockTrack],
     } as unknown as MediaStream;
 
-    const spy = vi.spyOn(service as any, "initMediaPipeModel").mockImplementationOnce(async () => {
-      (service as any).isAiActive = false;
-      (service as any).segmenter = null;
-    });
+    segmenterState.fail = true;
 
     const processed = await service.initialize(mockStream, "deep");
     expect(processed).toBeDefined();
     expect(service.getPreset()).toBe("deep");
     expect(service.isUsingAi()).toBe(false);
     service.stop();
-    spy.mockRestore();
   });
 });
 
 describe("LiveMeetingRoom Background Blur Integration Tests", () => {
-  const mockTokenData = {
+  const mockTokenData: MeetingTokenResponse = {
     token: "isolated-sdk-fixture-blur",
+    roomName: "room-555",
     livekitUrl: "wss://livekit.invalid",
     participantName: "Tester Minh",
     identity: "user_tester",
@@ -231,12 +235,37 @@ describe("LiveMeetingRoom Background Blur Integration Tests", () => {
       roomName: "room-555",
       status: "ACTIVE",
       recordingEnabled: true,
+      hostId: 1, hostName: "Tester Minh", startedAt: "2026-10-01T00:00:00Z",
+      activeParticipantsCount: 1, totalParticipantsCount: 1,
       isHost: true,
     },
   };
 
+  it("publishes the processed track and restores the camera track when blur is disabled", async () => {
+    vi.mocked(meetingService.joinMeeting).mockResolvedValue(mockTokenData);
+    const source = await navigator.mediaDevices.getUserMedia({ video: true });
+    const replaceTrack = vi.fn().mockResolvedValue(undefined);
+    const publication = { track: { replaceTrack, attach: vi.fn(), detach: vi.fn(),
+      mediaStreamTrack: source.getVideoTracks()[0] } } as unknown as LocalTrackPublication;
+    const connect = Room.prototype.connect;
+    const connectSpy = vi.spyOn(Room.prototype, "connect").mockImplementationOnce(async function (this: Room, url, token) {
+      vi.spyOn(this.localParticipant, "getTrackPublication").mockImplementation((kind) =>
+        kind === Track.Source.Camera ? publication : undefined);
+      await connect.call(this, url, token);
+    });
+    render(<ConfirmProvider><LiveMeetingRoom projectId={10} meetingId={555}
+      currentUserId={1} onLeave={vi.fn()} /></ConfirmProvider>);
+    fireEvent.click(await screen.findByTestId("toggle-blur-btn"));
+    await waitFor(() => expect(replaceTrack).toHaveBeenCalledTimes(1));
+    expect(replaceTrack).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "video" }), true);
+    fireEvent.click(screen.getByTestId("toggle-blur-btn"));
+    await waitFor(() => expect(replaceTrack).toHaveBeenCalledTimes(2));
+    expect(replaceTrack).toHaveBeenLastCalledWith(source.getVideoTracks()[0], true);
+    connectSpy.mockRestore();
+  });
+
   it("renders background blur toggle and menu buttons in meeting room", async () => {
-    vi.mocked(meetingService.joinMeeting).mockResolvedValue(mockTokenData as any);
+    vi.mocked(meetingService.joinMeeting).mockResolvedValue(mockTokenData);
 
     render(
       <ConfirmProvider>
@@ -256,7 +285,7 @@ describe("LiveMeetingRoom Background Blur Integration Tests", () => {
   });
 
   it("toggles blur on/off via quick button and displays active badge on local tile", async () => {
-    vi.mocked(meetingService.joinMeeting).mockResolvedValue(mockTokenData as any);
+    vi.mocked(meetingService.joinMeeting).mockResolvedValue(mockTokenData);
 
     render(
       <ConfirmProvider>
@@ -292,7 +321,7 @@ describe("LiveMeetingRoom Background Blur Integration Tests", () => {
   });
 
   it("opens blur preset menu and switches between slight, standard, and deep blur", async () => {
-    vi.mocked(meetingService.joinMeeting).mockResolvedValue(mockTokenData as any);
+    vi.mocked(meetingService.joinMeeting).mockResolvedValue(mockTokenData);
 
     render(
       <ConfirmProvider>
