@@ -1,7 +1,7 @@
 // src/routes/index.tsx
 import { lazy, Suspense, type ReactElement } from "react";
 import { createBrowserRouter } from "react-router-dom";
-import { Loader2 } from "lucide-react";
+import { RouteFallback } from "./RouteFallback";
 
 // Import Layouts
 import AuthLayout from "@/layouts/AuthLayout";
@@ -48,14 +48,6 @@ const GlobalMeetingsPage = lazy(() => import("@/pages/GlobalMeetingsPage"));
 const GlobalCalendarPage = lazy(() => import("@/pages/GlobalCalendarPage"));
 const DemoRecommendationCardPage = lazy(() => import("@/pages/DemoRecommendationCardPage"));
 const LandingPage = lazy(() => import("@/pages/LandingPage"));
-
-function RouteFallback() {
-  return (
-    <div className="flex flex-1 items-center justify-center p-8 text-muted-foreground" role="status" aria-live="polite">
-      <Loader2 className="h-6 w-6 animate-spin" />
-    </div>
-  );
-}
 
 function withSuspense(page: ReactElement) {
   return <Suspense fallback={<RouteFallback />}>{page}</Suspense>;

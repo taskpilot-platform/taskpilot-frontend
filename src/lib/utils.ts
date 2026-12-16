@@ -24,7 +24,7 @@ export function isTokenValid(token: string | null): boolean {
       return decoded.exp * 1000 > Date.now();
     }
     return true;
-  } catch (e) {
+  } catch {
     return false;
   }
 }

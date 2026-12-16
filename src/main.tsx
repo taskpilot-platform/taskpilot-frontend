@@ -1,7 +1,6 @@
+import { AppBootstrap } from "./components/AppBootstrap";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { RouterProvider } from "react-router-dom";
-import { router } from "./routes/router";
 import "./index.css";
 import "./lib/i18n";
 import "react-toastify/dist/ReactToastify.css";
@@ -9,17 +8,7 @@ import { ToastContainer } from "react-toastify";
 import { ThemeProvider } from "./components/theme-provider.tsx";
 import { ColorThemeProvider } from "./components/color-theme-provider.tsx";
 import { useAuthStore } from "@/stores/auth.store";
-import { initOneSignal } from "@/lib/onesignal";
-import { useEffect } from "react";
 import { ConfirmProvider } from "./components/ui/confirm-dialog.tsx";
-
-function AppBootstrap() {
-  useEffect(() => {
-    void initOneSignal();
-  }, []);
-
-  return <RouterProvider router={router} />;
-}
 
 void useAuthStore.getState().hydrate();
 

@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import React, { useMemo } from "react";
 import { Bot, Plus, ChevronLeft, ChevronRight, Menu, PencilLine, Trash2, Check, X, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -110,7 +111,7 @@ function SessionListItem({
   );
 }
 
-function groupSessionsByTimeline(sessions: ChatSession[], t: (key: string, opts?: any) => string) {
+function groupSessionsByTimeline(sessions: ChatSession[], t: TFunction) {
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const sevenDaysAgo = startOfToday - 7 * 24 * 60 * 60 * 1000;
@@ -120,7 +121,7 @@ function groupSessionsByTimeline(sessions: ChatSession[], t: (key: string, opts?
   const older: ChatSession[] = [];
 
   for (const session of sessions) {
-    const rawTime = (session as any).updatedAt || (session as any).createdAt;
+    const rawTime = session.updatedAt || session.createdAt;
     const time = rawTime ? new Date(rawTime).getTime() : 0;
     if (time >= startOfToday) {
       today.push(session);
@@ -163,7 +164,7 @@ export interface AiSessionSidebarProps {
   onCancelEditing: () => void;
   onSaveEditingTitle: (sessionId: number) => Promise<void>;
   onDeleteSession: (e: React.MouseEvent, sessionId: number) => void;
-  t: (key: string, opts?: any) => string;
+  t: TFunction;
 }
 
 export function AiSessionSidebar({
@@ -291,7 +292,7 @@ export interface AiMobileHeaderProps {
   onCancelEditing: () => void;
   onSaveEditingTitle: (sessionId: number) => Promise<void>;
   onDeleteSession: (e: React.MouseEvent, sessionId: number) => void;
-  t: (key: string, opts?: any) => string;
+  t: TFunction;
 }
 
 export function AiMobileHeader({

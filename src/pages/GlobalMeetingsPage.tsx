@@ -55,9 +55,7 @@ export default function GlobalMeetingsPage() {
         }
 
         const projectList: MyProject[] =
-          (projectsRes as any)?.data?.content ||
-          (projectsRes as any)?.data ||
-          [];
+          (Array.isArray(projectsRes?.data) ? projectsRes.data : projectsRes?.data?.content) ?? [];
 
         setProjects(projectList);
 
@@ -96,7 +94,7 @@ export default function GlobalMeetingsPage() {
     return () => {
       isMounted = false;
     };
-  }, [routeProjectId]);
+  }, [routeProjectId, searchParams]);
 
   const handleSelectProject = (projectId: number) => {
     setSelectedProjectId(projectId);

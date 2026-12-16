@@ -39,6 +39,20 @@ interface UseAiChatStreamOptions {
   t: (key: string, opts?: Record<string, unknown>) => string;
 }
 
+const pendingKey = (sessionId: number) => `ai.pending.request.${sessionId}`;
+
+const savePendingRequest = (sessionId: number, clientMessageId: string) => {
+  localStorage.setItem(pendingKey(sessionId), clientMessageId);
+};
+
+const clearPendingRequest = (sessionId: number) => {
+  localStorage.removeItem(pendingKey(sessionId));
+};
+
+const getPendingRequest = (sessionId: number) => {
+  return localStorage.getItem(pendingKey(sessionId));
+};
+
 export function useAiChatStream({
   activeSession,
   setActiveSession,
@@ -115,20 +129,6 @@ export function useAiChatStream({
     }
   }, [accessToken]);
 
-  const pendingKey = (sessionId: number) => `ai.pending.request.${sessionId}`;
-
-  const savePendingRequest = (sessionId: number, clientMessageId: string) => {
-    localStorage.setItem(pendingKey(sessionId), clientMessageId);
-  };
-
-  const clearPendingRequest = (sessionId: number) => {
-    localStorage.removeItem(pendingKey(sessionId));
-  };
-
-  const getPendingRequest = (sessionId: number) => {
-    return localStorage.getItem(pendingKey(sessionId));
-  };
-
   const stopPolling = () => {
     if (pollTimerRef.current != null) {
       window.clearInterval(pollTimerRef.current);
@@ -136,7 +136,7 @@ export function useAiChatStream({
     }
   };
 
-  const clearTypewriter = () => {
+  const clearTypewriter = useCallback(() => {
     if (typewriterTimerRef.current) {
       window.cancelAnimationFrame(typewriterTimerRef.current);
       typewriterTimerRef.current = null;
@@ -144,9 +144,9 @@ export function useAiChatStream({
     targetStreamTextRef.current = "";
     lastTypewriterPaintRef.current = 0;
     streamCompletedRef.current = false;
-  };
+  }, []);
 
-  const resetStreamingUi = () => {
+  const resetStreamingUi = useCallback(() => {
     isStreamingRef.current = false;
     streamingSessionIdRef.current = null;
     setIsStreaming(false);
@@ -160,7 +160,7 @@ export function useAiChatStream({
     setExpandedThinking(null);
     clearTypewriter();
     isFinalizingRef.current = false;
-  };
+  }, [clearTypewriter]);
 
   const finalizeSessionStream = async (targetSession: ChatSession) => {
     if (!isMountedRef.current) return;
@@ -307,7 +307,7 @@ export function useAiChatStream({
     pollTimerRef.current = window.setInterval(() => {
       void tick();
     }, 2500);
-  }, [t]);
+  }, [t, resetStreamingUi, setMessages]);
 
   const restorePendingRequest = useCallback((sessionId: number) => {
     const pendingId = getPendingRequest(sessionId);

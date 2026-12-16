@@ -1,3 +1,6 @@
+import type { ProjectMeetingDto } from "@/types/meeting";
+import type { MyProject } from "@/types/project";
+import type { TaskDto } from "@/types/task";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -12,7 +15,7 @@ import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { isSupportedProjectTimezone } from "@/lib/projectTaskDate";
 
 // Mocks
-(globalThis as any).ResizeObserver = class ResizeObserver {
+globalThis.ResizeObserver = class ResizeObserver {
   observe() {}
   unobserve() {}
   disconnect() {}
@@ -85,22 +88,22 @@ function todayAtLocalTime(hour: number, minute = 0): string {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute).toISOString();
 }
 
-const mockMeetings: any[] = [
+const mockMeetings: ProjectMeetingDto[] = [
   {
     id: 1,
     title: "Sprint Planning & Outlook Sync",
     description: "Discuss upcoming sprint",
     status: "SCHEDULED",
     hostId: 1,
-    hostEmail: "host@example.com",
     hostName: "Alice Lead",
-    participantCount: 3,
-    maxParticipants: 50,
-    isRecording: false,
+    activeParticipantsCount: 3,
+    projectId: 100,
+    roomName: "fixture-room",
+    totalParticipantsCount: 4,
+    recordingEnabled: false,
     startedAt: "",
     scheduledStartTime: todayAtLocalTime(10),
     scheduledEndTime: todayAtLocalTime(11),
-    createdAt: new Date().toISOString(),
     isHost: false,
   },
   {
@@ -109,20 +112,20 @@ const mockMeetings: any[] = [
     description: "Daily standup meeting",
     status: "ACTIVE",
     hostId: 1,
-    hostEmail: "host@example.com",
     hostName: "Alice Lead",
-    participantCount: 4,
-    maxParticipants: 50,
-    isRecording: false,
+    activeParticipantsCount: 4,
+    projectId: 100,
+    roomName: "fixture-room",
+    totalParticipantsCount: 4,
+    recordingEnabled: false,
     startedAt: new Date().toISOString(),
     scheduledStartTime: todayAtLocalTime(9),
     scheduledEndTime: todayAtLocalTime(9, 30),
-    createdAt: new Date().toISOString(),
     isHost: false,
   },
 ];
 
-const mockTasks: any[] = [
+const mockTasks: TaskDto[] = [
   {
     id: 101,
     title: "Integrate Teams Calendar API",
@@ -132,31 +135,27 @@ const mockTasks: any[] = [
     projectTimezoneId: TEST_PROJECT_TIMEZONE,
     assigneeId: 1,
     position: 1,
+    projectId: 100,
+    difficultyLevel: 3,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    version: 1,
   },
 ];
 
 describe("Calendar & Teams/Outlook Scheduling", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    const projects: MyProject[] = [
+      { id: 100, name: "Web App Core", description: "Core web app" },
+      { id: 200, name: "Mobile App Flutter", description: "Mobile client" },
+    ].map((row) => ({ ...row, status: "ACTIVE", myRole: "MANAGER", timezoneId: "UTC",
+      startDate: null, endDate: null, joinedAt: "2026-10-01T00:00:00Z" }));
     vi.mocked(projectService.getMyProjects).mockResolvedValue({
-      data: {
-        content: [
-          { id: 100, name: "Web App Core", description: "Core web app" } as any,
-          { id: 200, name: "Mobile App Flutter", description: "Mobile client" } as any,
-        ],
-        totalPages: 1,
-        totalElements: 2,
-        number: 0,
-        size: 10,
-        first: true,
-        last: true,
-      } as any,
-      status: 200,
-      statusText: "OK",
-      headers: {},
-      config: {} as any,
-    } as any);
-    vi.mocked(meetingService.getMeetings).mockResolvedValue(mockMeetings as any);
+      status: 200, message: "OK", data: { content: projects, totalPages: 1,
+        totalElements: 2, number: 0, size: 10, first: true, last: true },
+    });
+    vi.mocked(meetingService.getMeetings).mockResolvedValue(mockMeetings);
   });
 
   describe("GlobalCalendarPage", () => {
@@ -210,18 +209,18 @@ describe("Calendar & Teams/Outlook Scheduling", () => {
         title: "Sprint Review",
         description: "Review sprint deliverables",
         status: "SCHEDULED",
-        hostUserId: 1,
-        hostEmail: "host@example.com",
-        hostName: "Alice Lead",
-        participantCount: 1,
-        maxParticipants: 50,
-        isRecording: false,
-        startedAt: null,
+        hostId: 1,
+            hostName: "Alice Lead",
+        activeParticipantsCount: 1,
+        projectId: 100,
+    roomName: "fixture-room",
+    totalParticipantsCount: 4,
+        recordingEnabled: false,
+        startedAt: "",
         scheduledStartTime: "2026-10-10T10:00:00Z",
         scheduledEndTime: "2026-10-10T11:00:00Z",
-        createdAt: new Date().toISOString(),
-        isHost: true,
-      } as any);
+            isHost: true,
+      });
 
       const onCreated = vi.fn();
       const onOpenChange = vi.fn();

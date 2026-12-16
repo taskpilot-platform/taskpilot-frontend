@@ -393,13 +393,14 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
     setSendingStatus(null);
     setAccessRevoked(false);
     void fetchHistory(() => cancelled);
+    const waiters = stompWaitersRef.current;
     return () => {
       cancelled = true;
       projectEpochRef.current += 1;
-      for (const waiter of stompWaitersRef.current.values()) {
+      for (const waiter of waiters.values()) {
         waiter(false);
       }
-      stompWaitersRef.current.clear();
+      waiters.clear();
     };
   }, [fetchHistory]);
 

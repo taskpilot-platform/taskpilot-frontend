@@ -10,7 +10,7 @@ import { getApiErrorMessage } from "@/lib/http";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useAiChatStream, MAX_PROMPT_CHARS } from "@/hooks/useAiChatStream";
 import type { SkillDirectoryItem } from "@/types/user";
-import type { AssignmentDraft } from "@/components/ai/aiChatTypes";
+import type { AssignmentDraft, PendingActionConfirmation } from "@/components/ai/aiChatTypes";
 import { ChatComposer } from "@/components/ai/ChatComposer";
 import { AiSessionSidebar, AiMobileHeader } from "@/components/ai/AiSessionSidebar";
 import { AiMessageItem, AiStreamingPlaceholder } from "@/components/ai/AiMessageItem";
@@ -67,27 +67,32 @@ export default function AiChatPage() {
     }
   }, [t]);
 
+  const messageStreamRefs = useRef<Pick<ReturnType<typeof useAiChatStream>,
+    "isStreamingRef" | "streamingSessionIdRef" | "toolEventsRef" | "localMessageToolsRef"> | null>(null);
+
   const loadMessages = useCallback(
     async (sessionId: number, force = false) => {
       try {
         const data = await aiService.getMessages(sessionId, 0, 100);
         if (!isMountedRef.current) return;
         if (activeSessionIdRef.current !== sessionId) return;
-        if (!force && isStreamingRef.current && streamingSessionIdRef.current === sessionId) {
+        const streamRefs = messageStreamRefs.current;
+        if (!streamRefs) return;
+        if (!force && streamRefs.isStreamingRef.current && streamRefs.streamingSessionIdRef.current === sessionId) {
           return;
         }
         const orderedMessages = [...data.content].reverse();
 
-        if (force && sessionId === streamingSessionIdRef.current && toolEventsRef.current.length > 0) {
+        if (force && sessionId === streamRefs.streamingSessionIdRef.current && streamRefs.toolEventsRef.current.length > 0) {
           const lastMsg = orderedMessages[orderedMessages.length - 1];
           if (lastMsg && lastMsg.sender === "ASSISTANT") {
-            localMessageToolsRef.current[lastMsg.id] = [...toolEventsRef.current];
+            streamRefs.localMessageToolsRef.current[lastMsg.id] = [...streamRefs.toolEventsRef.current];
           }
         }
 
         orderedMessages.forEach((msg) => {
-          if (localMessageToolsRef.current[msg.id]) {
-            (msg as any).toolEvents = localMessageToolsRef.current[msg.id];
+          if (streamRefs.localMessageToolsRef.current[msg.id]) {
+            msg.toolEvents = streamRefs.localMessageToolsRef.current[msg.id];
           }
         });
 
@@ -132,6 +137,8 @@ export default function AiChatPage() {
     t,
   });
 
+  messageStreamRefs.current = { isStreamingRef, streamingSessionIdRef, toolEventsRef, localMessageToolsRef };
+
   useEffect(() => {
     isMountedRef.current = true;
     loadSessions();
@@ -169,6 +176,59 @@ export default function AiChatPage() {
       });
   }, [activeSessionId]);
 
+  async function loadMyProjects() {
+    try {
+      const response = await projectService.getMyProjects(0, 100);
+      if (!isMountedRef.current) return;
+      setMyProjects(response.data.content.map((p) => ({ id: p.id, name: p.name })));
+    } catch { /* Optional directory data can be retried when the form opens again. */ }
+  }
+
+  const loadSprintsForProject = useCallback(async (projectId: number) => {
+    if (sprintsByProject[projectId]) return;
+    try {
+      const { sprintService } = await import("@/services/sprint.service");
+      const response = await sprintService.listSprints(projectId);
+      if (!isMountedRef.current) return;
+      setSprintsByProject((prev) => ({
+        ...prev,
+        [projectId]: response.data.map((s) => ({ id: s.id, name: s.name })),
+      }));
+    } catch { /* Optional directory data can be retried when the form opens again. */ }
+  }, [sprintsByProject]);
+
+  const loadMembersForProject = useCallback(async (projectId: number) => {
+    if (membersByProject[projectId]) return;
+    try {
+      const response = await projectService.getProjectMembers(projectId);
+      if (!isMountedRef.current) return;
+      setMembersByProject((prev) => ({
+        ...prev,
+        [projectId]: response.data.map((m) => ({ id: m.userId, name: m.fullName || `User ${m.userId}` })),
+      }));
+    } catch { /* Optional directory data can be retried when the form opens again. */ }
+  }, [membersByProject]);
+
+  const loadLabelsForProject = useCallback(async (projectId: number) => {
+    if (labelsByProject[projectId]) return;
+    try {
+      const { labelService } = await import("@/services/label.service");
+      const response = await labelService.getProjectLabels(projectId);
+      if (!isMountedRef.current) return;
+      setLabelsByProject((prev) => ({
+        ...prev,
+        [projectId]: response.data.map((l) => ({ id: l.id, name: l.name })),
+      }));
+    } catch { /* Optional directory data can be retried when the form opens again. */ }
+  }, [labelsByProject]);
+
+  const handleProjectSelected = useCallback((projectId: number) => {
+    void loadSprintsForProject(projectId);
+    void loadMembersForProject(projectId);
+    void loadLabelsForProject(projectId);
+  }, [loadSprintsForProject, loadMembersForProject, loadLabelsForProject]);
+
+
   // Effect #3: Restore pending request if page was reloaded during streaming
   useEffect(() => {
     if (!activeSessionId) return;
@@ -177,10 +237,10 @@ export default function AiChatPage() {
 
   useEffect(() => {
     const pendingConfirmations = messages
-      .filter((m) => m.sender === "ASSISTANT" && (m as any).toolEvents)
-      .flatMap((m) => (m as any).toolEvents || [])
-      .map((item: any) => item.confirmation)
-      .filter((c: any) => !!c && c.status === "PENDING");
+      .filter((m) => m.sender === "ASSISTANT" && m.toolEvents)
+      .flatMap((m) => m.toolEvents || [])
+      .map((item) => item.confirmation)
+      .filter((c): c is PendingActionConfirmation => !!c && c.status === "PENDING");
 
     for (const c of pendingConfirmations) {
       if (c.arguments && c.arguments.projectId) {
@@ -192,7 +252,7 @@ export default function AiChatPage() {
         }
       }
     }
-  }, [messages]);
+  }, [messages, loadSprintsForProject, loadMembersForProject, loadLabelsForProject]);
 
   const scrollToBottom = useCallback((smooth = false) => {
     const viewport = messagesViewportRef.current;
@@ -217,7 +277,7 @@ export default function AiChatPage() {
       scrollToBottom(!isStreamingRef.current);
       scrollRafRef.current = null;
     });
-  }, [messages, currentStreamMsg, scrollToBottom]);
+  }, [messages, currentStreamMsg, scrollToBottom, isStreamingRef]);
 
   useEffect(() => {
     const handleTypewriterTick = () => {
@@ -228,64 +288,12 @@ export default function AiChatPage() {
     return () => window.removeEventListener("taskpilot:ai-typewriter-tick", handleTypewriterTick);
   }, [scrollToBottom]);
 
-  async function loadMyProjects() {
-    try {
-      const response = await projectService.getMyProjects(0, 100);
-      if (!isMountedRef.current) return;
-      setMyProjects(response.data.content.map((p: any) => ({ id: p.id, name: p.name })));
-    } catch {}
-  }
-
-  const loadSprintsForProject = async (projectId: number) => {
-    if (sprintsByProject[projectId]) return;
-    try {
-      const { sprintService } = await import("@/services/sprint.service");
-      const response = await sprintService.listSprints(projectId);
-      if (!isMountedRef.current) return;
-      setSprintsByProject((prev) => ({
-        ...prev,
-        [projectId]: response.data.map((s: any) => ({ id: s.id, name: s.name })),
-      }));
-    } catch {}
-  };
-
-  const loadMembersForProject = async (projectId: number) => {
-    if (membersByProject[projectId]) return;
-    try {
-      const response = await projectService.getProjectMembers(projectId);
-      if (!isMountedRef.current) return;
-      setMembersByProject((prev) => ({
-        ...prev,
-        [projectId]: response.data.map((m: any) => ({ id: m.userId, name: m.fullName || `User ${m.userId}` })),
-      }));
-    } catch {}
-  };
-
-  const loadLabelsForProject = async (projectId: number) => {
-    if (labelsByProject[projectId]) return;
-    try {
-      const { labelService } = await import("@/services/label.service");
-      const response = await labelService.getProjectLabels(projectId);
-      if (!isMountedRef.current) return;
-      setLabelsByProject((prev) => ({
-        ...prev,
-        [projectId]: response.data.map((l: any) => ({ id: l.id, name: l.name })),
-      }));
-    } catch {}
-  };
-
-  const handleProjectSelected = useCallback((projectId: number) => {
-    void loadSprintsForProject(projectId);
-    void loadMembersForProject(projectId);
-    void loadLabelsForProject(projectId);
-  }, []);
-
   async function loadSkillDirectory() {
     try {
       const response = await skillService.getSkillDirectory();
       if (!isMountedRef.current) return;
       setSkillDirectory(response.data);
-    } catch {}
+    } catch { /* Optional directory data can be retried when the form opens again. */ }
   }
 
   async function handleDeleteSession(e: React.MouseEvent, sessionId: number) {

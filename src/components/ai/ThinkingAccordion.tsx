@@ -3,7 +3,7 @@ import { BrainCircuit, Loader2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ToolEvent, PendingActionConfirmation } from "./aiChatTypes";
-import { markdownComponents } from "./TypewriterMarkdown";
+import { markdownComponents } from "@/components/ai/markdownComponents";
 import { PostToolProcessingRow, StaggeredToolCard } from "./ToolEventCard";
 
 export const ThinkingAccordion = memo(function ThinkingAccordion({
@@ -167,4 +167,3 @@ export const ThinkingAccordion = memo(function ThinkingAccordion({
     </div>
   );
 });
-

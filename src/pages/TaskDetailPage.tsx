@@ -22,7 +22,7 @@ import { ActivityTimeline } from "@/components/tasks/ActivityTimeline";
 import { RecommendationCard } from "@/components/ai/RecommendationCard";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useConfirm } from "@/components/ui/confirm-context";
 
 export default function TaskDetailPage() {
   const { t } = useTranslation();

@@ -16,7 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { EmojiPickerPopover, QUICK_REACTION_EMOJIS } from "@/components/chat/EmojiPickerPopover";
+import { EmojiPickerPopover } from "@/components/chat/EmojiPickerPopover";
+import { QUICK_REACTION_EMOJIS } from "@/components/chat/reactionEmojis";
 import { teamChatService } from "@/services/team-chat.service";
 import { getApiErrorMessage } from "@/lib/http";
 import { authStorage } from "@/lib/storage";
@@ -164,12 +165,13 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
     setIsSending(false);
     setSendingStatus(null);
     void fetchHistory(false);
+    const waiters = stompWaitersRef.current;
     return () => {
       roomEpochRef.current += 1;
-      for (const waiter of stompWaitersRef.current.values()) {
+      for (const waiter of waiters.values()) {
         waiter(false);
       }
-      stompWaitersRef.current.clear();
+      waiters.clear();
     };
   }, [fetchHistory]);
 

@@ -99,9 +99,7 @@ export default function GlobalCalendarPage() {
         }
 
         const projectList: MyProject[] =
-          (projectsRes as any)?.data?.content ||
-          (projectsRes as any)?.data ||
-          [];
+          (Array.isArray(projectsRes?.data) ? projectsRes.data : projectsRes?.data?.content) ?? [];
 
         setProjects(projectList);
       } finally {
@@ -166,8 +164,8 @@ export default function GlobalCalendarPage() {
 
         if (!isMounted || seq !== detailsLoadSeqRef.current) return;
 
-        setProjectMembers((membersRes as any)?.data || []);
-        const rawTasks = (tasksRes as any)?.data?.content || (tasksRes as any)?.data || [];
+        setProjectMembers(membersRes?.data || []);
+        const rawTasks = tasksRes.data ?? [];
         setTasks(rawTasks);
       } catch (err) {
         if (isMounted && seq === detailsLoadSeqRef.current) {

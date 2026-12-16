@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import type { AxiosError } from "axios";
+import React, { useEffect, useEffectEvent, useState } from "react";
 import {
   Video,
   PlusCircle,
@@ -89,7 +90,8 @@ export function ProjectMeetingsTab({
       const active = data.find((m: ProjectMeetingDto) => m.status === "ACTIVE") || null;
       setActiveMeeting(active);
       void refreshActiveRecoveryScopes(data);
-    } catch (err: any) {
+    } catch (errUnknown) {
+      const err = errUnknown as AxiosError<{ message?: string }>;
       console.warn("Failed to load meetings", err);
       toast.error(t("meetings.load_error", { defaultValue: "Không thể tải danh sách cuộc họp" }));
     } finally {
@@ -97,8 +99,10 @@ export function ProjectMeetingsTab({
     }
   };
 
+  const loadMeetingsOnProjectChange = useEffectEvent(loadMeetings);
+
   useEffect(() => {
-    loadMeetings();
+    loadMeetingsOnProjectChange();
   }, [projectId]);
 
   const handleCreateMeeting = async (e: React.FormEvent) => {
@@ -122,11 +126,12 @@ export function ProjectMeetingsTab({
       setDescription("");
       await loadMeetings();
       // Automatically join the newly created meeting
-      const targetId = (created as any)?.id || (created as any)?.data?.id;
+      const targetId = created.id;
       if (targetId) {
         setJoinedMeetingId(targetId);
       }
-    } catch (err: any) {
+    } catch (errUnknown) {
+      const err = errUnknown as AxiosError<{ message?: string }>;
       console.error("Create meeting error:", err);
       toast.error(err?.response?.data?.message || t("meetings.create_error", { defaultValue: "Không thể tạo cuộc họp" }));
     } finally {

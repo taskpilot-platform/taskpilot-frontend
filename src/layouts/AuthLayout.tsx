@@ -9,11 +9,11 @@ import { AuthLiveShowcase } from "@/components/auth/AuthLiveShowcase";
 
 export default function AuthLayout() {
   const { t, i18n } = useTranslation();
-  const { theme, setTheme } = useTheme();
+  const { setTheme } = useTheme();
 
   useEffect(() => {
     // 1. Preserve user-chosen custom theme before switching auth pages to system theme
-    const activeTheme = theme || localStorage.getItem("theme");
+    const activeTheme = localStorage.getItem("theme");
     if (activeTheme && activeTheme !== "system") {
       themeStorage.setUserTheme(activeTheme);
     }

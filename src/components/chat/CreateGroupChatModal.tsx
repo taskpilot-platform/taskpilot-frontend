@@ -80,25 +80,25 @@ export const CreateGroupChatModal: React.FC<CreateGroupChatModalProps> = ({
       setIsLoadingCandidates(true);
       try {
         const projectsRes = await projectService.getMyProjects(0, 10).catch(() => null);
-        const projectList = (projectsRes as any)?.data?.content || (projectsRes as any)?.data || [];
+        const projectList = (Array.isArray(projectsRes?.data) ? projectsRes.data : projectsRes?.data?.content) ?? [];
 
         const memberMap = new Map<number, ColleagueCandidate>();
 
         if (projectList.length > 0) {
-          const memberPromises = projectList.slice(0, 3).map((p: any) =>
+          const memberPromises = projectList.slice(0, 3).map((p) =>
             projectService.getProjectMembers(p.id).catch(() => ({ data: [] }))
           );
           const membersResponses = await Promise.all(memberPromises);
           membersResponses.forEach((res) => {
-            const list = (res as any)?.data || [];
-            list.forEach((m: any) => {
-              const uId = m.userId || m.id;
+            const list = res?.data || [];
+            list.forEach((m) => {
+              const uId = m.userId;
               if (uId && uId !== currentUserId) {
                 memberMap.set(uId, {
                   id: uId,
-                  name: m.fullName || m.name || `User ${uId}`,
+                  name: m.fullName || `User ${uId}`,
                   email: m.email || "",
-                  avatarUrl: m.avatarUrl,
+                  avatarUrl: m.avatarUrl ?? undefined,
                   role: m.role || "MEMBER",
                 });
               }

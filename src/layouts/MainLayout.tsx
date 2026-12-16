@@ -236,12 +236,12 @@ export default function MainLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t, i18n } = useTranslation();
-  const { theme, setTheme } = useTheme();
+  const { setTheme } = useTheme();
 
   useEffect(() => {
     // Restore saved user theme preference upon entering authenticated app
     const savedUserTheme = themeStorage.getUserTheme();
-    if (savedUserTheme && savedUserTheme !== theme) {
+    if (savedUserTheme) {
       setTheme(savedUserTheme);
     }
   }, [setTheme]);
@@ -261,6 +261,10 @@ export default function MainLayout() {
     return location.pathname.startsWith("/admin") ? "ADMIN_SYSTEM" : "WORKSPACE";
   });
 
+  if (userRole === "ADMIN" && location.pathname.startsWith("/admin") && navContext !== "ADMIN_SYSTEM") {
+    setNavContext("ADMIN_SYSTEM");
+  }
+
   const effectiveNavContext: NavigationContext =
     userRole === "ADMIN" ? navContext : "WORKSPACE";
 
@@ -269,7 +273,6 @@ export default function MainLayout() {
       return;
     }
     if (location.pathname.startsWith("/admin")) {
-      setNavContext("ADMIN_SYSTEM");
       localStorage.setItem("navContext", "ADMIN_SYSTEM");
       localStorage.setItem("lastAdminPath", location.pathname);
     } else {

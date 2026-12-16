@@ -63,7 +63,6 @@ const EMOJI_GROUPS: Array<{
   },
 ];
 
-export const QUICK_REACTION_EMOJIS = ["👍", "❤️", "😂", "🎉", "🔥", "🚀", "👀", "✅"];
 
 interface EmojiPickerPopoverProps {
   onSelect: (emoji: string) => void;

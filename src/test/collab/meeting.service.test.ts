@@ -50,7 +50,7 @@ describe("meetingService.uploadFallbackRecordingToB2", () => {
       });
 
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
-    globalThis.fetch = fetchMock as any;
+    globalThis.fetch = fetchMock;
 
     const blob = new Blob(["webm-binary-content"], { type: "video/webm;codecs=vp8,opus" });
     const result = await meetingService.uploadFallbackRecordingToB2(4, 234, blob, {
@@ -106,7 +106,7 @@ describe("meetingService.uploadFallbackRecordingToB2", () => {
     });
 
     const fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as any;
+    globalThis.fetch = fetchMock;
 
     const oversizeBlob = new Blob(["0123456789abcdef"], { type: "video/webm" });
     await expect(

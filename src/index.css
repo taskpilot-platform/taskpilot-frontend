@@ -77,7 +77,7 @@ html.dark.theme-orange { --primary: 24.6 85% 63.1% !important; --primary-foregro
   /* ============================================ */
   html.glass body {
     background-color: #f8fafc !important;
-    background-image: var(--glass-bg-image, url('/bg-glass.jpg')) !important;
+    background-image: var(--glass-bg-image, url('/bg-glass-1.jpg')) !important;
     background-attachment: fixed !important;
     background-size: cover !important;
     background-position: center !important;

@@ -15,9 +15,9 @@ import type {
   TranscriptSegmentInput,
 } from "@/types/meeting";
 
-const unwrap = <T>(r: any): T => {
-  if (!r) return r;
-  if (r.data !== undefined) {
+const unwrap = <T>(r: unknown): T => {
+  if (!r) return r as T;
+  if (typeof r === "object" && "data" in r && r.data !== undefined) {
     return unwrap<T>(r.data);
   }
   return r as T;

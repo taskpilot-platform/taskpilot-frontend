@@ -1,4 +1,5 @@
 import { api, createRequestId, http } from "@/lib/http";
+import type { ToolEvent } from "@/components/ai/aiChatTypes";
 import type { ChatStreamStatus } from "@/types/chat-stream";
 import type { PaginatedResponse } from "@/types/api";
 
@@ -7,10 +8,12 @@ export interface ChatSession {
   title: string;
   createdAt: string;
   messageCount: number;
+  updatedAt?: string;
 }
 
 export interface ChatMessage {
   id: number;
+  toolEvents?: ToolEvent[];
   sender: "USER" | "ASSISTANT" | "SYSTEM";
   content: string;
   createdAt: string;

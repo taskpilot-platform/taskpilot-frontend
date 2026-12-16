@@ -37,6 +37,20 @@ import { getApiErrorMessage } from "@/lib/http";
 import { adminSettingsService } from "@/services/admin.service";
 import type { SystemSettingResponse } from "@/types/admin";
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function readPriorityModels(value: unknown): { provider: string; model: string }[] {
+  const models = asRecord(value).models;
+  const rows: unknown[] = Array.isArray(models) ? models : Array.isArray(value) ? value : [];
+  return rows.flatMap((row) => {
+    const item = asRecord(row);
+    return typeof item.provider === "string" && typeof item.model === "string"
+      ? [{ provider: item.provider, model: item.model }] : [];
+  });
+}
+
 const ALL_SUPPORTED_MODELS = [
   { provider: "GEMINI", model: "gemini-3.5-flash" },
   { provider: "GEMINI", model: "gemini-2.5-flash" },
@@ -133,15 +147,16 @@ export default function AdminSettingsPage() {
   }, []);
 
   // Helper getters/setters for weights
-  function getWeightValue(modeObj: any, type: 'fit' | 'load' | 'perf'): number {
-    if (!modeObj) return 0.33;
-    if (type === 'fit') return modeObj.w_fit !== undefined ? modeObj.w_fit : (modeObj.fit !== undefined ? modeObj.fit : modeObj.skill ?? 0.33);
-    if (type === 'load') return modeObj.w_load !== undefined ? modeObj.w_load : (modeObj.load !== undefined ? modeObj.load : modeObj.workload ?? 0.33);
-    return modeObj.w_perf !== undefined ? modeObj.w_perf : (modeObj.perf !== undefined ? modeObj.perf : modeObj.performance ?? modeObj.availability ?? 0.33);
+  function getWeightValue(value: unknown, type: 'fit' | 'load' | 'perf'): number {
+    const row = asRecord(value);
+    const keys = type === 'fit' ? ['w_fit', 'fit', 'skill']
+      : type === 'load' ? ['w_load', 'load', 'workload'] : ['w_perf', 'perf', 'performance', 'availability'];
+    const candidate = keys.map((key) => row[key]).find((item) => item !== undefined);
+    return typeof candidate === "number" ? candidate : 0.33;
   }
 
-  function setWeightValue(modeObj: any, type: 'fit' | 'load' | 'perf', val: number) {
-    const res = { ...modeObj };
+  function setWeightValue(modeObj: unknown, type: 'fit' | 'load' | 'perf', val: number) {
+    const res = { ...asRecord(modeObj) };
     if (type === 'fit') {
       if (res.w_fit !== undefined) res.w_fit = val;
       else if (res.fit !== undefined) res.fit = val;
@@ -173,7 +188,7 @@ export default function AdminSettingsPage() {
         const modes = ["BALANCED", "URGENT", "TRAINING"];
         const newWeights = { ...weightsState };
         modes.forEach(m => {
-          const modeObj = val && typeof val === "object" ? (val as any)[m] : null;
+          const modeObj = val && typeof val === "object" ? asRecord(val)[m] : null;
           newWeights[m] = {
             fit: getWeightValue(modeObj, 'fit'),
             load: getWeightValue(modeObj, 'load'),
@@ -185,18 +200,18 @@ export default function AdminSettingsPage() {
         const modes = ["BALANCED", "URGENT", "TRAINING"];
         const newNorm = { ...normalizationState };
         modes.forEach(m => {
-          const modeObj = val && typeof val === "object" ? (val as any)[m] : null;
+          const modeObj = val && typeof val === "object" ? asRecord(val)[m] : null;
           newNorm[m] = {
-            fit: modeObj?.fit || "BENCHMARK_BENEFIT",
-            load: modeObj?.load || "BENCHMARK_BENEFIT",
-            perf: modeObj?.perf || "BENCHMARK_BENEFIT"
+            fit: String(asRecord(modeObj).fit || "BENCHMARK_BENEFIT"),
+            load: String(asRecord(modeObj).load || "BENCHMARK_BENEFIT"),
+            perf: String(asRecord(modeObj).perf || "BENCHMARK_BENEFIT")
           };
         });
         setNormalizationState(newNorm);
       } else if (key === "heuristic.current_mode") {
         let modeVal = "BALANCED";
         if (val && typeof val === "object") {
-          modeVal = (val as any).mode || (val as any).current_mode || (val as any).value || "BALANCED";
+          modeVal = String(asRecord(val).mode || asRecord(val).current_mode || asRecord(val).value || "BALANCED");
         } else if (typeof val === "string") {
           modeVal = val;
         }
@@ -208,14 +223,12 @@ export default function AdminSettingsPage() {
           setWhitelistIpsState("");
         }
       } else if (key === "ai.model_priority") {
-        const dbModels = (val && typeof val === "object" && Array.isArray((val as any).models))
-          ? (val as any).models
-          : Array.isArray(val) ? val : [];
+        const dbModels = readPriorityModels(val);
 
         const merged: PriorityModelItem[] = [];
         const seen = new Set<string>();
 
-        dbModels.forEach((m: any) => {
+        dbModels.forEach((m) => {
           if (m && m.provider && m.model) {
             const keyStr = `${m.provider.toUpperCase()}:${m.model}`;
             if (!seen.has(keyStr)) {
@@ -260,18 +273,19 @@ export default function AdminSettingsPage() {
     event.preventDefault();
     if (!selectedKey || !selectedSetting) return;
 
-    let payloadValue: any = null;
+    let payloadValue: unknown = null;
 
     if (selectedKey === "heuristic.weights") {
-      const origVal = selectedSetting.valueJson as any;
-      payloadValue = {};
+      const origVal = asRecord(selectedSetting.valueJson);
+      const weightsPayload: Record<string, unknown> = {};
+      payloadValue = weightsPayload;
       ["BALANCED", "URGENT", "TRAINING"].forEach(m => {
         const origModeObj = origVal && typeof origVal === "object" ? origVal[m] : {};
-        let updatedModeObj = { ...origModeObj };
+        let updatedModeObj = { ...asRecord(origModeObj) };
         updatedModeObj = setWeightValue(updatedModeObj, 'fit', weightsState[m].fit);
         updatedModeObj = setWeightValue(updatedModeObj, 'load', weightsState[m].load);
         updatedModeObj = setWeightValue(updatedModeObj, 'perf', weightsState[m].perf);
-        payloadValue[m] = updatedModeObj;
+        weightsPayload[m] = updatedModeObj;
       });
     } else if (selectedKey === "heuristic.normalization") {
       payloadValue = {
@@ -280,7 +294,7 @@ export default function AdminSettingsPage() {
         TRAINING: { ...normalizationState.TRAINING }
       };
     } else if (selectedKey === "heuristic.current_mode") {
-      const origVal = selectedSetting.valueJson as any;
+      const origVal = asRecord(selectedSetting.valueJson);
       let modeKey = "mode";
       if (origVal && typeof origVal === "object") {
         if (origVal.current_mode !== undefined) modeKey = "current_mode";
@@ -695,12 +709,10 @@ export default function AdminSettingsPage() {
                         onClick={() => {
                           if (setting.keyName === "ai.model_priority") {
                             const val = setting.valueJson;
-                            const dbModels = (val && typeof val === "object" && Array.isArray((val as any).models))
-                              ? (val as any).models
-                              : Array.isArray(val) ? val : [];
+                            const dbModels = readPriorityModels(val);
                             const merged: PriorityModelItem[] = [];
                             const seen = new Set<string>();
-                            dbModels.forEach((m: any) => {
+                            dbModels.forEach((m) => {
                               if (m && m.provider && m.model) {
                                 const keyStr = `${m.provider.toUpperCase()}:${m.model}`;
                                 if (!seen.has(keyStr)) {

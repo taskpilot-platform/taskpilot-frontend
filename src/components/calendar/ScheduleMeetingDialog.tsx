@@ -1,3 +1,4 @@
+import type { AxiosError } from "axios";
 import React, { useEffect, useState } from "react";
 import {
   Calendar as CalendarIcon,
@@ -118,7 +119,8 @@ export function ScheduleMeetingDialog({
       setTitle("");
       setDescription("");
       onMeetingCreated(created, meetingMode === "INSTANT");
-    } catch (err: any) {
+    } catch (errUnknown) {
+      const err = errUnknown as AxiosError<{ message?: string }>;
       console.error("Create meeting error:", err);
       toast.error(err?.response?.data?.message || t("calendar.create_error", { defaultValue: "Không thể tạo cuộc họp" }));
     } finally {
