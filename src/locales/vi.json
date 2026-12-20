@@ -1337,5 +1337,86 @@
       "terms": "Điều khoản sử dụng",
       "copyright": "© 2026 TaskPilot Platform. Mọi quyền được bảo lưu."
     }
+  },
+  "analytics": {
+    "tab_title": "Phân tích",
+    "title": "Phân tích dự án",
+    "subtitle": "Tiến độ vận hành từ lịch sử ghi nhận thực tế và snapshot chốt sprint bất biến.",
+    "refresh": "Làm mới",
+    "unit_badge": "Đơn vị: {{unit}}",
+    "zone_badge": "Múi giờ: {{zone}}",
+    "loading": "Đang tải phân tích...",
+    "error_title": "Không thể tải phân tích",
+    "no_sprints": "Tạo sprint để xem biểu đồ Burndown theo lịch sử.",
+    "select_sprint": "Sprint",
+    "from_date": "Từ ngày",
+    "to_date": "Đến ngày",
+    "zone_label": "Múi giờ",
+    "apply_filters": "Áp dụng",
+    "velocity_limit": "Số sprint đã đóng",
+    "coverage": {
+      "COMPLETE": "COMPLETE",
+      "PARTIAL": "PARTIAL",
+      "NO_HISTORY": "Chưa có lịch sử (NO_HISTORY)",
+      "MISSING_SNAPSHOT": "Thiếu snapshot",
+      "INVALID_SNAPSHOT": "Snapshot không hợp lệ"
+    },
+    "source": {
+      "TASK_ANALYTICS_HISTORY": "Lịch sử trạng thái task",
+      "SPRINT_CLOSURE_SNAPSHOTS": "Snapshot chốt sprint",
+      "CURRENT_TASK_STATE": "Trạng thái task hiện tại"
+    },
+    "available_since": "Bắt đầu thu lịch sử từ: {{time}}",
+    "available_since_none": "Chưa có dữ liệu lịch sử trong khoảng này.",
+    "missing_value": "—",
+    "burndown": {
+      "title": "Biểu đồ Burndown",
+      "description": "Số task còn lại bằng phạm vi sprint trừ task DONE đã được duyệt độc lập. Legacy và tự xác nhận được tách riêng.",
+      "svg_label": "Biểu đồ burndown theo số lượng task gồm còn lại, phạm vi và hoàn thành đã duyệt mỗi ngày",
+      "no_history": "Chưa có lịch sử ghi nhận cho khoảng thời gian này. Các ngày thiếu được để trống thay vì điền số 0 giả.",
+      "legend_remaining": "Còn lại (chưa duyệt độc lập)",
+      "legend_scope": "Phạm vi",
+      "legend_accepted": "DONE đã duyệt",
+      "col_date": "Ngày",
+      "col_scope": "Phạm vi",
+      "col_remaining": "Còn lại",
+      "col_accepted": "DONE đã duyệt",
+      "col_legacy": "DONE legacy",
+      "col_self_attested": "DONE tự xác nhận"
+    },
+    "velocity": {
+      "title": "Biểu đồ Velocity",
+      "description": "Số liệu bất biến tại thời điểm chốt sprint. Điều chỉnh sau khi đóng hiển thị tách riêng.",
+      "svg_label": "Biểu đồ cột velocity theo số lượng task gồm đã duyệt, legacy và tự xác nhận cho từng sprint đã đóng",
+      "empty": "Chưa có sprint nào được đóng.",
+      "legend_accepted": "DONE đã duyệt",
+      "legend_legacy": "DONE legacy",
+      "legend_self_attested": "DONE tự xác nhận",
+      "col_sprint": "Sprint",
+      "col_closed_at": "Đóng lúc",
+      "col_accepted": "DONE đã duyệt",
+      "col_legacy": "DONE legacy",
+      "col_self_attested": "DONE tự xác nhận",
+      "col_carried": "Chuyển tiếp",
+      "col_status": "Snapshot",
+      "col_corrections": "Điều chỉnh",
+      "corrections_none": "Không có",
+      "corrections_label": "{{count}} điều chỉnh"
+    },
+    "workload": {
+      "title": "Phân bổ công việc",
+      "description": "Ảnh chụp tải vận hành hiện tại của các thành viên trong dự án.",
+      "disclaimer": "Chỉ là tải công việc vận hành hiện tại; không phải thước đo chất lượng nhân sự. Điểm tải phản ánh tải toàn hệ thống trên hồ sơ người dùng.",
+      "as_of": "Tính đến: {{time}}",
+      "svg_label": "Biểu đồ thanh ngang số task mở và quá hạn hiện tại của từng thành viên",
+      "empty": "Chưa có thành viên nào trong dự án.",
+      "unassigned_summary": "{{open}} task chưa giao đang mở, {{overdue}} quá hạn",
+      "legend_open": "Task đang mở",
+      "legend_overdue": "Task quá hạn",
+      "col_member": "Thành viên",
+      "col_open": "Đang mở",
+      "col_overdue": "Quá hạn",
+      "col_score": "Điểm tải (toàn hệ thống)"
+    }
   }
 }

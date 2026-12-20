@@ -31,7 +31,8 @@ import {
   FolderOpen,
   MessageSquare,
   Video,
-  Calendar
+  Calendar,
+  BarChart3
 } from "lucide-react";
 import { useLeaveProject } from "@/hooks/useLeaveProject";
 import { useTranslation } from "react-i18next";
@@ -82,12 +83,13 @@ import { ProjectFilesTab } from "@/components/files/ProjectFilesTab";
 import { ProjectChatTab } from "@/components/chat/ProjectChatTab";
 import { ProjectMeetingsTab } from "@/components/meetings/ProjectMeetingsTab";
 import { ProjectCalendarTab } from "@/components/calendar/ProjectCalendarTab";
+import { ProjectAnalyticsTab } from "@/components/analytics/ProjectAnalyticsTab";
 import type { MyProject, Project, ProjectMember, ProjectSummary } from "@/types/project";
 import type { TaskDetailDto, TaskDto, TaskPriority, TaskStatus, TaskWorkflowHistory } from "@/types/task";
 import type { BacklogResponse, BoardResponse, SprintDto } from "@/types/sprint";
 import type { TimelineResponse, TimelineTaskDto } from "@/types/timeline";
 
-const VALID_TABS = ["overview", "board", "backlog", "timeline", "calendar", "knowledge", "files", "chat", "meetings"] as const;
+const VALID_TABS = ["overview", "board", "backlog", "timeline", "calendar", "analytics", "knowledge", "files", "chat", "meetings"] as const;
 type ViewMode = (typeof VALID_TABS)[number];
 type BacklogSortMode = "position" | "createdAt" | "priority";
 const VALID_TAB_SET = new Set<string>(VALID_TABS);
@@ -416,6 +418,8 @@ export default function ProjectWorkspacePage() {
   const loadData = async (pid: number) => {
     setIsLoadingTasks(true);
     try {
+      setProject(null);
+      setSprints([]);
       setTasks([]);
       setBoardData(null);
       setBacklogData(null);
@@ -1369,6 +1373,9 @@ export default function ProjectWorkspacePage() {
             <Button type="button" variant={activeTab === "calendar" ? "secondary" : "ghost"} className={`gap-2 shrink-0 ${activeTab === "calendar" ? "bg-muted" : "hover:bg-muted/50"}`} onClick={() => navigate(`/projects/${currentProjectId}/calendar`)} data-testid="tab-calendar">
               <Calendar className="h-4 w-4" /> Calendar
             </Button>
+            <Button type="button" variant={activeTab === "analytics" ? "secondary" : "ghost"} className={`gap-2 shrink-0 ${activeTab === "analytics" ? "bg-muted" : "hover:bg-muted/50"}`} onClick={() => navigate(`/projects/${currentProjectId}/analytics`)} data-testid="tab-analytics">
+              <BarChart3 className="h-4 w-4" /> {t("analytics.tab_title")}
+            </Button>
             <Button type="button" variant={activeTab === "knowledge" ? "secondary" : "ghost"} className={`gap-2 shrink-0 ${activeTab === "knowledge" ? "bg-muted" : "hover:bg-muted/50"}`} onClick={() => navigate(`/projects/${currentProjectId}/knowledge`)}>
               <BookOpen className="h-4 w-4" /> {t("knowledge.tab_title")}
             </Button>
@@ -1979,6 +1986,16 @@ export default function ProjectWorkspacePage() {
             {visitedTabs.has("meetings") && (
               <div className={activeTab === "meetings" ? "block" : "hidden"}>
                 <ProjectMeetingsTab projectId={currentProjectId} isArchived={isArchived} currentUserId={myUserId} initialJoinMeetingId={initialJoinMeetingId} />
+              </div>
+            )}
+            {visitedTabs.has("analytics") && (
+              <div className={activeTab === "analytics" ? "block" : "hidden"}>
+                <ProjectAnalyticsTab
+                  key={currentProjectId}
+                  projectId={currentProjectId}
+                  sprints={loadedProjectId === currentProjectId ? sprints : []}
+                  projectTimezoneId={loadedProjectId === currentProjectId ? project?.timezoneId : undefined}
+                />
               </div>
             )}
           </>
