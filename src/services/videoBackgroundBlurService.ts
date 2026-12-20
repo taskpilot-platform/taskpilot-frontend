@@ -222,11 +222,12 @@ export class VideoBackgroundBlurService {
       await this.initMediaPipeModel(width, height);
 
       // 5. Obtain processed MediaStream from canvas
+      const compatibleCanvas = canvas as HTMLCanvasElement & { mozCaptureStream?: (fps: number) => MediaStream };
       let stream: MediaStream | null = null;
       if (typeof canvas.captureStream === "function") {
         stream = canvas.captureStream(OUTPUT_FPS);
-      } else if (typeof (canvas as any).mozCaptureStream === "function") {
-        stream = (canvas as any).mozCaptureStream(OUTPUT_FPS);
+      } else if (typeof compatibleCanvas.mozCaptureStream === "function") {
+        stream = compatibleCanvas.mozCaptureStream(OUTPUT_FPS);
       } else {
         stream = sourceStream;
       }
@@ -258,10 +259,9 @@ export class VideoBackgroundBlurService {
   private async initMediaPipeModel(width: number, height: number): Promise<void> {
     try {
       // Safe constructor check for browser / test / bundler environments
-      const SegmenterCtor =
-        SelfieSegmentation ||
-        (SelfieSegmentation as any)?.default ||
-        (window as any)?.SelfieSegmentation;
+      const imported = SelfieSegmentation as typeof SelfieSegmentation & { default?: typeof SelfieSegmentation };
+      const browser = window as Window & { SelfieSegmentation?: typeof SelfieSegmentation };
+      const SegmenterCtor = typeof SelfieSegmentation === "function" ? SelfieSegmentation : imported.default || browser.SelfieSegmentation;
 
       if (!SegmenterCtor) {
         throw new Error("SelfieSegmentation constructor not found");
@@ -287,7 +287,7 @@ export class VideoBackgroundBlurService {
         const timeoutPromise = new Promise<void>((_, reject) => {
           setTimeout(() => reject(new Error("MediaPipe initialization timeout")), 6000);
         });
-        await Promise.race([segmenter.initialize(), timeoutPromise]).catch((initErr: any) => {
+        await Promise.race([segmenter.initialize(), timeoutPromise]).catch((initErr: unknown) => {
           console.warn("MediaPipe model initialization notice/fallback:", initErr);
         });
       }
@@ -498,7 +498,7 @@ export class VideoBackgroundBlurService {
     if (this.segmenter) {
       try {
         void this.segmenter.close?.();
-      } catch {}
+      } catch { /* The media resource may already have been released. */ }
       this.segmenter = null;
     }
 
@@ -506,7 +506,7 @@ export class VideoBackgroundBlurService {
       try {
         this.offscreenVideo.pause();
         this.offscreenVideo.srcObject = null;
-      } catch {}
+      } catch { /* The media resource may already have been released. */ }
       this.offscreenVideo = null;
     }
 

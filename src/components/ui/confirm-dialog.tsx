@@ -1,21 +1,8 @@
-import React, { createContext, useContext, useState, useRef } from "react";
+import { ConfirmContext, type ConfirmOptions } from "./confirm-context";
+import React, { useState, useRef } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { AlertTriangle, Info, Trash2 } from "lucide-react";
-
-interface ConfirmOptions {
-  title?: string;
-  message: string;
-  confirmText?: string;
-  cancelText?: string;
-  variant?: "default" | "destructive" | "warning";
-}
-
-interface ConfirmContextType {
-  confirm: (options: ConfirmOptions) => Promise<boolean>;
-}
-
-const ConfirmContext = createContext<ConfirmContextType | undefined>(undefined);
 
 export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -109,13 +96,4 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
       </Dialog>
     </ConfirmContext.Provider>
   );
-};
-
-export const useConfirm = () => {
-  const context = useContext(ConfirmContext);
-  if (!context) {
-    // Safe fallback for isolated test environments or standalone component renders
-    return async () => true;
-  }
-  return context.confirm;
 };

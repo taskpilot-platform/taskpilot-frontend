@@ -143,6 +143,8 @@ export type RecommendationView = {
   presentationContractVersion?: string;
   scoringModelVersion?: string;
   heuristicMode?: string;
+  weightSource?: "BASELINE" | "ADAPTIVE" | string | null;
+  weightVersion?: string | null;
   aiExplanation?: string | null;
   recordedDecision?: RecommendationDecisionResponse | null;
 };

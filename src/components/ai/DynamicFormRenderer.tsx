@@ -3,20 +3,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { SkillDirectoryItem } from "@/types/user";
-import type { DynamicFormSpec, DynamicFormField, PendingActionConfirmation } from "./aiChatTypes";
+import type { DynamicFormSpec, PendingActionConfirmation } from "./aiChatTypes";
 import { isSkillFieldName, taskIdFromFormIntent, isTaskAssignmentForm } from "./aiChatHelpers";
 import { SkillSelect } from "./AssignmentRequestForm";
 import { toast } from "react-toastify";
 
-export function getDynamicFieldDefault(field: DynamicFormField) {
-  const rawValue = field.value ?? field.defaultValue ?? "";
-  if (rawValue === null || rawValue === undefined) return "";
-  return String(rawValue);
-}
-
-export function getDynamicFieldValue(values: Record<string, string>, field: DynamicFormField) {
-  return values[field.name] ?? getDynamicFieldDefault(field);
-}
+import { getDynamicFieldValue } from "./dynamicFormValues";
 
 export function DynamicFormRenderer({
   formKey,

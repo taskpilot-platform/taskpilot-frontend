@@ -1,4 +1,4 @@
-import React, { forwardRef, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import React, { forwardRef, useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -50,7 +50,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useConfirm } from "@/components/ui/confirm-context";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -389,7 +389,7 @@ export default function ProjectWorkspacePage() {
     setMyProjects(myProjectsRes.data.content);
   };
 
-  const loadTabData = async (pid: number, tab: ViewMode, _force = false) => {
+  const loadTabData = async (pid: number, tab: ViewMode) => {
     if (tab === "board" || tab === "overview" || tab === "calendar") {
       const boardRes = await sprintService.getBoard(pid);
       setBoardData(boardRes.data);
@@ -422,7 +422,7 @@ export default function ProjectWorkspacePage() {
       setTimelineData(null);
       setLoadedProjectId(null);
       await loadBaseData(pid);
-      await loadTabData(pid, activeTab, true);
+      await loadTabData(pid, activeTab);
       setLoadedProjectId(pid);
     } catch (error) {
       toast.error(getApiErrorMessage(error));
@@ -431,9 +431,12 @@ export default function ProjectWorkspacePage() {
     }
   };
 
+  const loadProjectOnChange = useEffectEvent(loadData);
+  const loadSelectedTab = useEffectEvent(loadTabData);
+
   useEffect(() => {
     if (currentProjectId) {
-      void loadData(currentProjectId);
+      void loadProjectOnChange(currentProjectId);
       projectStorage.setLastProjectId(currentProjectId);
     }
   }, [currentProjectId]);
@@ -444,7 +447,7 @@ export default function ProjectWorkspacePage() {
     }
 
     setIsLoadingTasks(true);
-    loadTabData(currentProjectId, activeTab)
+    loadSelectedTab(currentProjectId, activeTab)
       .catch(error => toast.error(getApiErrorMessage(error)))
       .finally(() => setIsLoadingTasks(false));
   }, [activeTab, currentProjectId, loadedProjectId]);
@@ -624,7 +627,7 @@ export default function ProjectWorkspacePage() {
         // Ignore refresh error after surfacing missing version notice
       }
     }
-    void loadTabData(currentProjectId, activeTab, true);
+    void loadTabData(currentProjectId, activeTab);
   };
 
   const onUpdateTask = async (payload: TaskSidebarPatchPayload) => {
@@ -673,7 +676,7 @@ export default function ProjectWorkspacePage() {
         try {
           const fresh = await taskService.getTaskById(selectedTaskDetail.task.id);
           setSelectedTaskDetail(fresh.data);
-          void loadTabData(currentProjectId, activeTab, true);
+          void loadTabData(currentProjectId, activeTab);
         } catch {
           // Ignore refresh error after surfacing original conflict
         }
@@ -703,7 +706,7 @@ export default function ProjectWorkspacePage() {
     } catch (error) {
       toast.error(getApiErrorMessage(error));
       if (isTaskVersionConflictError(error)) {
-        void loadTabData(currentProjectId, activeTab, true);
+        void loadTabData(currentProjectId, activeTab);
       }
     }
   };
@@ -845,7 +848,7 @@ export default function ProjectWorkspacePage() {
       updateTaskInAllStates(taskId, updated.data);
     } catch (error) {
       toast.error(getApiErrorMessage(error));
-      void loadTabData(currentProjectId, activeTab, true);
+      void loadTabData(currentProjectId, activeTab);
     }
   };
 
@@ -866,10 +869,10 @@ export default function ProjectWorkspacePage() {
     updateTaskInAllStates(taskId, { sprintId });
     try {
       await taskService.updateTaskSprint(taskId, sprintId, task.version, createRequestId());
-      void loadTabData(currentProjectId, activeTab, true);
+      void loadTabData(currentProjectId, activeTab);
     } catch (error) {
       toast.error(getApiErrorMessage(error));
-      void loadTabData(currentProjectId, activeTab, true);
+      void loadTabData(currentProjectId, activeTab);
     }
   };
 
@@ -2001,7 +2004,7 @@ export default function ProjectWorkspacePage() {
               // Ignore detail refresh failure if task was moved/changed
             }
           }
-          void loadTabData(currentProjectId, activeTab, true);
+          void loadTabData(currentProjectId, activeTab);
           void loadData(currentProjectId);
         }}
         onOpenTaskDetail={openTaskDetail}
@@ -2018,12 +2021,12 @@ export default function ProjectWorkspacePage() {
           workflow={boardWorkflowDialog.workflow}
           onSuccess={async () => {
             await Promise.all([
-              loadTabData(currentProjectId, activeTab, true),
+              loadTabData(currentProjectId, activeTab),
               loadData(currentProjectId),
             ]);
           }}
           onVersionConflict={async () => {
-            await loadTabData(currentProjectId, activeTab, true);
+            await loadTabData(currentProjectId, activeTab);
           }}
         />
       )}

@@ -1,14 +1,5 @@
-import { createContext, useContext, useEffect, useState } from "react"
-
-export const COLOR_THEMES = ["zinc", "blue", "rose", "green", "violet", "orange"] as const
-export type ColorTheme = (typeof COLOR_THEMES)[number]
-
-export const GLASS_WALLPAPERS = [
-  "/bg-glass-1.jpg", 
-  "/bg-glass-3.jpg",
-  "/bg-glass-4.jpg"
-] as const
-export type GlassWallpaper = (typeof GLASS_WALLPAPERS)[number]
+import { useEffect, useState } from "react";
+import { COLOR_THEMES, GLASS_WALLPAPERS, ColorThemeProviderContext, type ColorTheme, type GlassWallpaper } from "./color-theme-context";
 
 type ColorThemeProviderProps = {
   children: React.ReactNode
@@ -17,20 +8,6 @@ type ColorThemeProviderProps = {
   storageKey?: string
   wallpaperStorageKey?: string
 }
-
-type ColorThemeProviderState = {
-  colorTheme: ColorTheme
-  setColorTheme: (theme: ColorTheme) => void
-  glassWallpaper: GlassWallpaper
-  setGlassWallpaper: (wallpaper: GlassWallpaper) => void
-}
-
-const ColorThemeProviderContext = createContext<ColorThemeProviderState>({
-  colorTheme: "zinc",
-  setColorTheme: () => null,
-  glassWallpaper: "/bg-glass-1.jpg",
-  setGlassWallpaper: () => null,
-})
 
 export function ColorThemeProvider({
   children,
@@ -45,7 +22,7 @@ export function ColorThemeProvider({
       if (stored && COLOR_THEMES.includes(stored as ColorTheme)) {
         return stored as ColorTheme
       }
-    } catch {}
+    } catch { /* Storage can be unavailable in private or restricted browsing. */ }
     return defaultTheme
   })
 
@@ -55,7 +32,7 @@ export function ColorThemeProvider({
       if (stored && GLASS_WALLPAPERS.includes(stored as GlassWallpaper)) {
         return stored as GlassWallpaper
       }
-    } catch {}
+    } catch { /* Storage can be unavailable in private or restricted browsing. */ }
     return defaultWallpaper
   })
 
@@ -76,12 +53,12 @@ export function ColorThemeProvider({
   }, [glassWallpaper])
 
   const setColorTheme = (theme: ColorTheme) => {
-    try { localStorage.setItem(storageKey, theme) } catch {}
+    try { localStorage.setItem(storageKey, theme) } catch { /* Storage can be unavailable in private or restricted browsing. */ }
     setColorThemeState(theme)
   }
 
   const setGlassWallpaper = (wallpaper: GlassWallpaper) => {
-    try { localStorage.setItem(wallpaperStorageKey, wallpaper) } catch {}
+    try { localStorage.setItem(wallpaperStorageKey, wallpaper) } catch { /* Storage can be unavailable in private or restricted browsing. */ }
     setGlassWallpaperState(wallpaper)
   }
 
@@ -90,12 +67,4 @@ export function ColorThemeProvider({
       {children}
     </ColorThemeProviderContext.Provider>
   )
-}
-
-export const useColorTheme = () => {
-  const context = useContext(ColorThemeProviderContext)
-  if (context === undefined) {
-    throw new Error("useColorTheme must be used within a ColorThemeProvider")
-  }
-  return context
 }

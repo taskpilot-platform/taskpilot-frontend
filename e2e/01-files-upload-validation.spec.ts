@@ -1,5 +1,5 @@
 import { test, expect } from "./helpers/isolated-test";
-import { setupWorkspaceMocks, DEFAULT_MOCK_USER } from "./helpers/mock-setup";
+import { setupWorkspaceMocks } from "./helpers/mock-setup";
 
 test.describe("Suite 1: Project File Storage - Upload & Validation (TC001 - TC025)", () => {
   test.beforeEach(async ({ page }) => {

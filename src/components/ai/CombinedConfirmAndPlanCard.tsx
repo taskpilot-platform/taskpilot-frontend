@@ -6,7 +6,7 @@ import type { SkillDirectoryItem } from "@/types/user";
 import type { DynamicFormSpec, PendingActionConfirmation } from "./aiChatTypes";
 import { isSkillFieldName } from "./aiChatHelpers";
 import { SkillSelect } from "./AssignmentRequestForm";
-import { getDynamicFieldValue } from "./DynamicFormRenderer";
+import { getDynamicFieldValue } from "@/components/ai/dynamicFormValues";
 import { CreateTaskConfirmCard } from "./CreateTaskConfirmCard";
 import { ToolEventCard } from "./ToolEventCard";
 

@@ -17,7 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useConfirm } from "@/components/ui/confirm-context";
 import { useTranslation } from "react-i18next";
 import { projectFilesService } from "@/services/project-files.service";
 import { profileService } from "@/services/profile.service";
@@ -144,7 +144,7 @@ export const ProjectFilesTab: React.FC<ProjectFilesTabProps> = ({
     return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
   };
 
-  const getFileIcon = (fileName?: string, _mime?: string) => {
+  const getFileIcon = (fileName?: string) => {
     const ext = (fileName || "").split(".").pop()?.toLowerCase();
     if (["png", "jpg", "jpeg", "svg", "webp", "gif"].includes(ext || "")) {
       return <FileImage className="h-6 w-6 text-purple-500" />;
@@ -264,7 +264,7 @@ export const ProjectFilesTab: React.FC<ProjectFilesTabProps> = ({
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="p-2 rounded-lg bg-muted/40 shrink-0">
-                      {getFileIcon(file.originalName, file.contentType)}
+                      {getFileIcon(file.originalName)}
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-foreground truncate">

@@ -1,3 +1,4 @@
+import { Client } from "@stomp/stompjs";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -20,6 +21,7 @@ const MOCK_PROJECTS = [
     myRole: "MANAGER" as const,
     startDate: "2026-09-01T00:00:00Z",
     endDate: "2026-12-31T00:00:00Z",
+    timezoneId: "UTC",
     joinedAt: "2026-09-01T00:00:00Z",
   },
   {
@@ -30,6 +32,7 @@ const MOCK_PROJECTS = [
     myRole: "MEMBER" as const,
     startDate: "2026-10-01T00:00:00Z",
     endDate: "2026-12-31T00:00:00Z",
+    timezoneId: "UTC",
     joinedAt: "2026-10-01T00:00:00Z",
   },
 ];
@@ -52,24 +55,25 @@ describe("Global Chat & Meetings Components", () => {
         createdAt: "2026-09-01T00:00:00Z",
         updatedAt: "2026-09-01T00:00:00Z",
       },
-    } as any);
+    });
 
     vi.spyOn(projectService, "getMyProjects").mockResolvedValue({
       status: 200,
       message: "Success",
       data: {
+        first: true, last: true,
         content: MOCK_PROJECTS,
         totalElements: 2,
         totalPages: 1,
         size: 50,
         number: 0,
       },
-    } as any);
+    });
 
-    vi.spyOn(projectChatService, "createStompClient").mockReturnValue({
-      activate: vi.fn(),
-      deactivate: vi.fn().mockResolvedValue(undefined),
-    } as any);
+    const client = new Client();
+    vi.spyOn(client, "activate").mockImplementation(() => {});
+    vi.spyOn(client, "deactivate").mockResolvedValue(undefined);
+    vi.spyOn(projectChatService, "createStompClient").mockReturnValue(client);
 
     vi.spyOn(projectChatService, "getMessages").mockResolvedValue({
       status: 200,
@@ -81,7 +85,7 @@ describe("Global Chat & Meetings Components", () => {
         number: 0,
         size: 50,
       },
-    } as any);
+    });
 
     vi.spyOn(meetingService, "getMeetings").mockResolvedValue([
       {

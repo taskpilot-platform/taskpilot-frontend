@@ -1,12 +1,21 @@
-import { api } from "@/lib/http";
+import { api, getApiErrorMessage } from "@/lib/http";
 import type { PaginatedResponse } from "@/types/api";
 import type {
+  AdaptiveApiErrorInfo,
+  AdaptiveProposalDetail,
+  AdaptiveProposalListResponse,
+  ActivateAdaptiveProposalRequest,
   AdminUserResponse,
   AdminCreateUserRequest,
   AdminUpdateUserRequest,
   AdminSkillResponse,
   AdminSkillRequest,
+  ApproveAdaptiveProposalRequest,
+  EvaluateAdaptiveProposalRequest,
+  GenerateAdaptiveProposalRequest,
   ProjectAttentionItem,
+  RollbackAdaptiveScopeRequest,
+  RollbackAdaptiveScopeResponse,
   SystemSettingResponse,
   SystemSettingUpdateRequest,
   TransferProjectManagerRequest,
@@ -100,4 +109,83 @@ export const adminAdaptiveService = {
     api.post<import("@/types/admin").AdaptiveJournalReplayResult>(
       `/v1/admin/ai/adaptive/journal/replay?limit=${encodeURIComponent(String(limit))}`,
     ),
+  listProposals: (params?: {
+    projectId?: number;
+    managerId?: number;
+    mode?: string;
+    page?: number;
+    size?: number;
+  }) => {
+    const query: Record<string, string | number> = {};
+    if (params?.projectId != null) query.projectId = params.projectId;
+    if (params?.managerId != null) query.managerId = params.managerId;
+    if (params?.mode?.trim()) query.mode = params.mode.trim();
+    if (params?.page != null) query.page = params.page;
+    if (params?.size != null) query.size = params.size;
+    return api.get<AdaptiveProposalListResponse>(
+      "/v1/admin/ai/adaptive/proposals",
+      Object.keys(query).length > 0 ? query : undefined,
+    );
+  },
+  getProposalDetail: (proposalId: string) =>
+    api.get<AdaptiveProposalDetail>(
+      `/v1/admin/ai/adaptive/proposals/${encodeURIComponent(proposalId)}`,
+    ),
+  generateProposal: (payload: GenerateAdaptiveProposalRequest) =>
+    api.post<AdaptiveProposalDetail>("/v1/admin/ai/adaptive/proposals", payload),
+  evaluateProposal: (proposalId: string, payload: EvaluateAdaptiveProposalRequest) =>
+    api.post<AdaptiveProposalDetail>(
+      `/v1/admin/ai/adaptive/proposals/${encodeURIComponent(proposalId)}/evaluate`,
+      payload,
+    ),
+  approveProposal: (proposalId: string, payload: ApproveAdaptiveProposalRequest) =>
+    api.post<AdaptiveProposalDetail>(
+      `/v1/admin/ai/adaptive/proposals/${encodeURIComponent(proposalId)}/approve`,
+      payload,
+    ),
+  activateProposal: (proposalId: string, payload: ActivateAdaptiveProposalRequest) =>
+    api.post<AdaptiveProposalDetail>(
+      `/v1/admin/ai/adaptive/proposals/${encodeURIComponent(proposalId)}/activate`,
+      payload,
+    ),
+  rollbackScope: (payload: RollbackAdaptiveScopeRequest) =>
+    api.post<RollbackAdaptiveScopeResponse>(
+      "/v1/admin/ai/adaptive/scopes/rollback",
+      payload,
+    ),
 };
+
+export function extractAdaptiveApiError(error: unknown): AdaptiveApiErrorInfo {
+  const fallbackMessage = getApiErrorMessage(error);
+  if (error && typeof error === "object" && "response" in error) {
+    const resp = (error as { response?: { status?: number; data?: { message?: string; data?: unknown } } }).response;
+    const status = typeof resp?.status === "number" ? resp.status : null;
+    const payload = resp?.data?.data;
+    if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+      const rec = payload as Record<string, unknown>;
+      const errorCode = typeof rec.errorCode === "string" && rec.errorCode.trim() ? rec.errorCode.trim() : null;
+      const params =
+        rec.params && typeof rec.params === "object" && !Array.isArray(rec.params)
+          ? (rec.params as Record<string, unknown>)
+          : {};
+      return {
+        errorCode,
+        params,
+        status,
+        fallbackMessage: resp?.data?.message || fallbackMessage,
+      };
+    }
+    return {
+      errorCode: null,
+      params: {},
+      status,
+      fallbackMessage: resp?.data?.message || fallbackMessage,
+    };
+  }
+  return {
+    errorCode: null,
+    params: {},
+    status: null,
+    fallbackMessage,
+  };
+}

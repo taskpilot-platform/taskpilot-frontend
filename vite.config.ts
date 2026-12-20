@@ -23,7 +23,7 @@ export default defineConfig(({ mode }) => {
       setupFiles: "./src/test/setup.ts",
       pool: "threads",
       fileParallelism: false,
-      exclude: ["**/node_modules/**", "**/dist/**", "**/e2e/**", "**/e2e-live/**"],
+      exclude: ["**/node_modules/**", "**/dist/**", "**/e2e/**", "**/e2e-live/**", "**/uat/**"],
     },
     server: {
       host: true,

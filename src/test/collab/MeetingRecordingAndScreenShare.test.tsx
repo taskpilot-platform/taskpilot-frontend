@@ -766,8 +766,8 @@ describe("Meeting Recording and Screen Sharing Features", () => {
       }
       vi.stubGlobal("MediaRecorder", AsyncMockMediaRecorder);
 
-      let resolveUpload!: (v: any) => void;
-      const uploadPromise = new Promise<any>((res) => {
+      let resolveUpload!: (v: Awaited<ReturnType<typeof meetingService.uploadFallbackRecordingToB2>>) => void;
+      const uploadPromise = new Promise<Awaited<ReturnType<typeof meetingService.uploadFallbackRecordingToB2>>>((res) => {
         resolveUpload = res;
       });
       vi.mocked(meetingService.startRecording).mockRejectedValueOnce(new Error("Egress down"));

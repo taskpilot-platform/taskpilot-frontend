@@ -1,5 +1,5 @@
 import { useTheme } from "next-themes"
-import { useColorTheme, COLOR_THEMES, type ColorTheme, GLASS_WALLPAPERS } from "./color-theme-provider"
+import { useColorTheme, COLOR_THEMES, type ColorTheme, GLASS_WALLPAPERS } from "@/components/color-theme-context";
 import { Button } from "@/components/ui/button"
 import { Moon, Sun, Monitor, Sparkles, Image as ImageIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"

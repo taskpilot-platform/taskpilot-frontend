@@ -1,5 +1,5 @@
 import { test, expect } from "./helpers/isolated-test";
-import { setupWorkspaceMocks, DEFAULT_MOCK_USER } from "./helpers/mock-setup";
+import { setupWorkspaceMocks } from "./helpers/mock-setup";
 
 const REPORT_FILES = [
   {

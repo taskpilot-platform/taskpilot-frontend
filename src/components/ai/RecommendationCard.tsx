@@ -8,7 +8,7 @@ import type {
   RecommendationView,
   RecommendedCandidateView,
 } from "./aiChatTypes";
-import { notifyTaskMutation, recommendationFitText, recommendationPerformanceText } from "./aiChatHelpers";
+import { formatShortWeightVersion, notifyTaskMutation, recommendationFitText, recommendationPerformanceText } from "./aiChatHelpers";
 
 export function RecommendationCard({
   view,
@@ -80,6 +80,23 @@ export function RecommendationCard({
               className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200/50 dark:border-blue-800/50"
             >
               {t("copilot.recommendation.heuristic_mode", { mode: view.heuristicMode })}
+            </span>
+          )}
+          {(view.weightSource || view.weightVersion) && (
+            <span
+              data-testid="weight-source-badge"
+              className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${
+                view.weightSource === "ADAPTIVE"
+                  ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/60 dark:border-emerald-800/60"
+                  : "bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700"
+              }`}
+            >
+              {view.weightSource === "ADAPTIVE"
+                ? t("copilot.recommendation.weight_source_adaptive")
+                : t("copilot.recommendation.weight_source_baseline")}
+              {formatShortWeightVersion(view.weightVersion)
+                ? ` · ${formatShortWeightVersion(view.weightVersion)}`
+                : ""}
             </span>
           )}
           {view.requiredSkills && view.requiredSkills.length > 0 && (
@@ -179,7 +196,7 @@ export function RecommendationCard({
       )}
 
       {/* Technical Details (Collapsible) */}
-      {(view.presentationContractVersion || view.scoringModelVersion) && (
+      {(view.presentationContractVersion || view.scoringModelVersion || view.weightVersion) && (
         <div className="border-t border-neutral-100 dark:border-neutral-800 px-4 py-2 bg-neutral-50/30 dark:bg-neutral-900/30 text-[11px] text-neutral-500">
           <button
             type="button"
@@ -201,6 +218,11 @@ export function RecommendationCard({
               )}
               {view.scoringModelVersion && (
                 <div>{t("copilot.recommendation.technical_scoring_version", { version: view.scoringModelVersion })}</div>
+              )}
+              {view.weightVersion && (
+                <div data-testid="technical-weight-version">
+                  {t("copilot.recommendation.technical_weight_version", { version: view.weightVersion })}
+                </div>
               )}
             </div>
           )}

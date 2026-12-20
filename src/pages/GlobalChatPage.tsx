@@ -167,13 +167,11 @@ export default function GlobalChatPage() {
         }
 
         const projectList: MyProject[] =
-          (projectsRes as any)?.data?.content ||
-          (projectsRes as any)?.data ||
-          [];
+          (Array.isArray(projectsRes?.data) ? projectsRes.data : projectsRes?.data?.content) ?? [];
 
         setProjects(projectList);
-        const roomList: TeamChatRoomDto[] = Array.isArray((roomsRes as any)?.data)
-          ? (roomsRes as any).data
+        const roomList: TeamChatRoomDto[] = Array.isArray(roomsRes?.data)
+          ? roomsRes.data
           : [];
         setTeamRooms(roomList);
 

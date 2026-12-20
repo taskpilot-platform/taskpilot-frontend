@@ -40,7 +40,7 @@ export async function oneSignalLogin(userId: string | number): Promise<void> {
     await initOneSignal();
     if (typeof window !== "undefined") {
       window.OneSignalDeferred = window.OneSignalDeferred || [];
-      window.OneSignalDeferred.push(async (oneSignal: any) => {
+      window.OneSignalDeferred.push(async (oneSignal) => {
         try {
           if (oneSignal && typeof oneSignal.login === "function") {
             await oneSignal.login(String(userId));
@@ -63,7 +63,7 @@ export async function oneSignalLogout(): Promise<void> {
 
   try {
     if (typeof window !== "undefined" && window.OneSignalDeferred) {
-      window.OneSignalDeferred.push(async (oneSignal: any) => {
+      window.OneSignalDeferred.push(async (oneSignal) => {
         try {
           if (oneSignal && typeof oneSignal.logout === "function") {
             await oneSignal.logout();

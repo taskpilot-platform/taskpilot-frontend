@@ -82,7 +82,7 @@ export function ToolEventCard({
 }
 
 // Processing step indicator shown after each tool result while AI is still working
-export const PROCESSING_STEPS = [
+const PROCESSING_STEPS = [
   "Đang phân tích kết quả truy vấn...",
   "Lọc dữ liệu phù hợp yêu cầu...",
   "Đang xử lý thông tin...",
@@ -93,7 +93,6 @@ export const PROCESSING_STEPS = [
 ];
 
 export function PostToolProcessingRow({ toolName, isComplete }: { toolName: string; isComplete: boolean }) {
-  const [stepIdx, setStepIdx] = useState(0);
   const [visible, setVisible] = useState(false);
 
   // Pick a deterministic step based on tool name so different tools show different labels
@@ -102,6 +101,12 @@ export function PostToolProcessingRow({ toolName, isComplete }: { toolName: stri
     return hash % PROCESSING_STEPS.length;
   }, [toolName]);
 
+  const [progress, setProgress] = useState({ toolName, isComplete, stepIdx: baseStep });
+  if (progress.toolName !== toolName || progress.isComplete !== isComplete) {
+    setProgress({ toolName, isComplete, stepIdx: baseStep });
+  }
+  const stepIdx = progress.stepIdx;
+
   useEffect(() => {
     const showTimer = setTimeout(() => setVisible(true), 3000);
     return () => clearTimeout(showTimer);
@@ -109,9 +114,8 @@ export function PostToolProcessingRow({ toolName, isComplete }: { toolName: stri
 
   useEffect(() => {
     if (isComplete) return;
-    setStepIdx(baseStep);
     const interval = setInterval(() => {
-      setStepIdx((prev) => (prev + 1) % PROCESSING_STEPS.length);
+      setProgress((prev) => ({ ...prev, stepIdx: (prev.stepIdx + 1) % PROCESSING_STEPS.length }));
     }, 2000);
     return () => clearInterval(interval);
   }, [isComplete, baseStep]);
@@ -157,12 +161,6 @@ export function StaggeredToolCard({
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    if (delayMs <= 0) {
-      setVisible(true);
-      // Cho phép CSS transition chạy sau khi mount
-      requestAnimationFrame(() => setMounted(true));
-      return;
-    }
     const timer = setTimeout(() => {
       setVisible(true);
       requestAnimationFrame(() => setMounted(true));
@@ -190,4 +188,3 @@ export function StaggeredToolCard({
     </div>
   );
 }
-

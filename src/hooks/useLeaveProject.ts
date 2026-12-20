@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
-import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useConfirm } from "@/components/ui/confirm-context";
 import { projectService } from "@/services/project.service";
 import { getApiErrorMessage } from "@/lib/http";
 import type { ProjectMember } from "@/types/project";

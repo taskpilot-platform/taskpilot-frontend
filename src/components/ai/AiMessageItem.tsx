@@ -22,7 +22,7 @@ import {
   taskIdFromFormIntent,
   isTaskAssignmentForm,
 } from "./aiChatHelpers";
-import { markdownComponents } from "./TypewriterMarkdown";
+import { markdownComponents } from "@/components/ai/markdownComponents";
 import { ThinkingAccordion } from "./ThinkingAccordion";
 import { PostToolProcessingRow } from "./ToolEventCard";
 import { CombinedConfirmAndPlanCard, ConfirmationCardList } from "./CombinedConfirmAndPlanCard";
@@ -403,7 +403,7 @@ export function AiMessageItem({
         <div className="rounded-2xl rounded-tl-xs border border-border/80 bg-card/85 backdrop-blur-xs p-4 sm:p-5 shadow-2xs text-sm leading-relaxed text-foreground">
           <AiMessageContent
             content={msg.content}
-            tools={(msg as any).toolEvents || []}
+            tools={msg.toolEvents || []}
             collapseWhenComplete={true}
             t={t}
             confirmPendingAction={confirmPendingAction}

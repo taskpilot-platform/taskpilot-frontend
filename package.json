@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:adaptive-uat": "playwright test --config=playwright.adaptive-uat.config.ts",
     "preview": "vite preview"
   },
   "dependencies": {

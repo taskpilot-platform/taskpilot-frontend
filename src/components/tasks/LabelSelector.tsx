@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import type { AxiosError } from "axios";
+import { useState, useEffect, useCallback } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,13 +24,7 @@ export function LabelSelector({ projectId, selectedLabels, onChange, isManager }
   const [isCreating, setIsCreating] = useState(false);
   const [newLabelColor, setNewLabelColor] = useState("#6366F1");
 
-  useEffect(() => {
-    if (open && projectLabels.length === 0) {
-      fetchLabels();
-    }
-  }, [open, projectId]);
-
-  const fetchLabels = async () => {
+  const fetchLabels = useCallback(async () => {
     setLoading(true);
     try {
       const res = await labelService.getProjectLabels(projectId);
@@ -41,7 +36,15 @@ export function LabelSelector({ projectId, selectedLabels, onChange, isManager }
     } finally {
       setLoading(false);
     }
-  };
+  }, [projectId]);
+
+  useEffect(() => {
+    if (open && projectLabels.length === 0) {
+      fetchLabels();
+    }
+  }, [open, projectLabels.length, fetchLabels]);
+
+
 
   const toggleLabel = (label: LabelDto) => {
     const isSelected = selectedLabels.some((l) => l.id === label.id);
@@ -71,7 +74,8 @@ export function LabelSelector({ projectId, selectedLabels, onChange, isManager }
         setSearch("");
         setOpen(false);
       }
-    } catch (err: any) {
+    } catch (errUnknown) {
+      const err = errUnknown as AxiosError<{ message?: string }>;
       toast.error(err.response?.data?.message || "Failed to create label");
     } finally {
       setIsCreating(false);

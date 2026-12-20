@@ -1,3 +1,4 @@
+import type { AxiosError } from "axios";
 import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   Mic,
@@ -27,7 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useConfirm } from "@/components/ui/confirm-context";
 import { meetingService } from "@/services/meeting.service";
 import { meetingRecordingStore } from "@/services/meetingRecordingStore";
 import { createMeetingCapture, startMeetingCapture } from "@/services/meetingCaptureSession";
@@ -98,7 +99,7 @@ interface ParticipantView {
   isMuted: boolean;
   isCameraOff: boolean;
   avatarUrl?: string;
-  track?: any;
+  track?: Track;
 }
 
 // ---------------------------------------------------------------------------
@@ -783,11 +784,13 @@ export function LiveMeetingRoom({
     };
   }, [connectionState, captionsEnabled, isMicOn, speechSupported, speechLang, t]);
 
+  const flushTranscriptOnInterval = useEffectEvent(flushBufferedTranscript);
+
   // Flush finalized Live CC segments periodically to meeting transcript
   useEffect(() => {
     if (connectionState !== "connected") return;
     const timer = setInterval(() => {
-      void flushBufferedTranscript();
+      void flushTranscriptOnInterval();
     }, 10_000);
     return () => clearInterval(timer);
   }, [connectionState]);
@@ -959,6 +962,17 @@ export function LiveMeetingRoom({
   const applyBlurPreset = async (preset: BlurPreset) => {
     setIsBlurMenuOpen(false);
     if (preset === "off") {
+      try {
+        const cameraTrack = rawWebcamStreamRef.current?.getVideoTracks()[0];
+        const published = roomRef.current?.localParticipant.getTrackPublication(Track.Source.Camera)?.track;
+        if (cameraTrack && published && typeof published.replaceTrack === "function") {
+          await published.replaceTrack(cameraTrack, true);
+        }
+      } catch (error) {
+        console.warn("Unable to restore the unprocessed camera track:", error);
+        toast.warning(t("meetings.blur_error", { defaultValue: "Không thể khởi tạo làm mờ nền" }));
+        return;
+      }
       captionSessionRef.current?.stop();
     captionSessionRef.current = null;
     videoBackgroundBlurService.stop();
@@ -1002,13 +1016,13 @@ export function LiveMeetingRoom({
       // Attempt swapping LiveKit track if available
       if (roomRef.current?.localParticipant) {
         const pub = roomRef.current.localParticipant.getTrackPublication(Track.Source.Camera);
-        if (pub?.track && typeof (pub.track as any).restartTrack === "function") {
+        if (pub?.track && typeof pub.track.replaceTrack === "function") {
           const newVideoTrack = processed.getVideoTracks()[0];
           if (newVideoTrack) {
             try {
-              await (pub.track as any).restartTrack({ track: newVideoTrack });
+              await pub.track.replaceTrack(newVideoTrack, true);
             } catch (trackErr) {
-              console.warn("LiveKit track restart fallback:", trackErr);
+              console.warn("LiveKit track replacement fallback:", trackErr);
             }
           }
         }
@@ -1223,7 +1237,8 @@ export function LiveMeetingRoom({
               defaultValue: "Đã bắt đầu ghi hình đám mây (LiveKit Egress)",
             })
           );
-        } catch (cloudErr: any) {
+        } catch (cloudErrUnknown) {
+      const cloudErr = cloudErrUnknown as AxiosError<{ message?: string }>;
           if (!current()) return;
           const status = cloudErr?.response?.status ?? cloudErr?.status;
           // Never fall back to local browser recording on authorization, conflict, or bad-request errors.
@@ -1275,7 +1290,8 @@ export function LiveMeetingRoom({
           }
         }
       }
-    } catch (err: any) {
+    } catch (errUnknown) {
+      const err = errUnknown as AxiosError<{ message?: string }>;
       const msg =
         err?.response?.data?.message ||
         err?.message ||
