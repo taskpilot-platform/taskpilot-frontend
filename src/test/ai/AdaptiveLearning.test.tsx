@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { toast } from "react-toastify";
 import i18n from "@/lib/i18n";
@@ -592,6 +592,38 @@ describe("P9 Adaptive Batch Learning FE components and contracts", () => {
       );
     });
     expect(listSpy).toHaveBeenCalled();
+  });
+
+  it("does not reload the old scope after rollback detail refresh settles following a scope switch", async () => {
+    vi.spyOn(adminAdaptiveService, "getDatasetReport").mockResolvedValue({ data: mockReport() } as never);
+    const initial = mockList();
+    const listSpy = vi.spyOn(adminAdaptiveService, "listProposals").mockImplementation((params) => Promise.resolve({
+      data: mockList({ scope: initial.scope ? { ...initial.scope, scopeId: `scope-${params?.projectId ?? 12}`,
+        projectId: params?.projectId ?? 12, scopeRevision: params?.projectId === 77 ? 77 : 0 } : null,
+        proposals: params?.projectId === 77 ? [] : initial.proposals }),
+    }) as never);
+    let resolveDetail!: (value: { data: AdaptiveProposalDetail }) => void;
+    const detailSpy = vi.spyOn(adminAdaptiveService, "getProposalDetail")
+      .mockResolvedValueOnce({ data: mockDetail() } as never)
+      .mockImplementationOnce(() => new Promise(resolve => { resolveDetail = resolve; }) as never);
+    vi.spyOn(adminAdaptiveService, "rollbackScope").mockResolvedValue({ data: { targetProposal: null } } as never);
+    const successSpy = vi.spyOn(toast, "success");
+    render(<I18nextProvider i18n={i18n}><AdminAdaptiveReportPage /></I18nextProvider>);
+    fireEvent.change(screen.getByTestId("adaptive-project-filter"), { target: { value: "12" } });
+    fireEvent.change(screen.getByTestId("adaptive-manager-filter"), { target: { value: "3" } });
+    fireEvent.click(await screen.findByTestId("select-proposal-btn-11111111-1111-1111-1111-111111111111"));
+    await screen.findByTestId("adaptive-proposal-detail");
+    fireEvent.change(screen.getByTestId("adaptive-rollback-reason-input"), { target: { value: "Restore baseline" } });
+    fireEvent.click(screen.getByTestId("adaptive-rollback-btn"));
+    fireEvent.click(screen.getByTestId("adaptive-rollback-confirm-btn"));
+    await waitFor(() => expect(detailSpy).toHaveBeenCalledTimes(2));
+    fireEvent.change(screen.getByTestId("adaptive-project-filter"), { target: { value: "77" } });
+    await waitFor(() => expect(screen.getByTestId("adaptive-scope-revision")).toHaveTextContent("77"));
+    const oldScopeCalls = listSpy.mock.calls.filter(([params]) => params?.projectId === 12).length;
+    await act(async () => { resolveDetail({ data: mockDetail() }); });
+    expect(listSpy.mock.calls.filter(([params]) => params?.projectId === 12)).toHaveLength(oldScopeCalls);
+    expect(screen.getByTestId("adaptive-scope-revision")).toHaveTextContent("77");
+    expect(successSpy).not.toHaveBeenCalled();
   });
 
   it("renders additive weightSource and short weightVersion on RecommendationCard and SSE formatter without leaking weights or formula", () => {

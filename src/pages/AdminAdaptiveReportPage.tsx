@@ -385,6 +385,9 @@ export default function AdminAdaptiveReportPage() {
           await loadProposalDetail(capturedSelectedId);
         }
       }
+      // Detail refresh can outlive a scope change too; never let its continuation
+      // start an old-scope list request with a newer sequence than the current one.
+      if (scopeEpochRef.current !== capturedScopeEpoch) return;
       toast.success(t("admin.adaptive.p9_rollback_success"));
       await loadProposals();
     } catch (err) {
