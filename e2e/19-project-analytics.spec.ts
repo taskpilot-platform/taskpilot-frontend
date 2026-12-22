@@ -208,4 +208,170 @@ test.describe("P10.1 Project Analytics (Isolated Chromium)", () => {
     await expect(page.getByText(/2 unassigned open/i)).toBeVisible();
     await expect(page.getByText(/not a measure of personnel quality/i)).toBeVisible();
   });
+
+  for (const mode of ["late-success", "late-failure"] as const) {
+    test(`ignores project A ${mode} response after SPA navigation to project B`, async ({
+      page,
+    }) => {
+      await setupWorkspaceMocks(page, {
+        language: "en",
+        user: DEFAULT_MOCK_USER,
+        isManager: true,
+      });
+
+      let releaseA!: () => void;
+      let markHeldA!: () => void;
+      const requestedA = new Promise<void>((resolve) => {
+        markHeldA = resolve;
+      });
+      const blockedA = new Promise<void>((resolve) => {
+        releaseA = resolve;
+      });
+
+      const reply = (route: Parameters<Parameters<typeof page.route>[1]>[0], data: unknown) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ status: 200, message: "OK", data }),
+        });
+
+      await page.route(/\/v1\/projects\/(100|200)(?:\/[^?]*)?(?:\?.*)?$/, async (route) => {
+        const match = new URL(route.request().url()).pathname.match(/\/v1\/projects\/(100|200)(.*)/);
+        if (!match) return route.continue();
+        const projectId = Number(match[1]);
+        const path = match[2];
+        const sprintId = projectId + 1;
+
+        if (path === "") {
+          return reply(route, {
+            id: projectId,
+            name: `Review Project ${projectId}`,
+            status: "ACTIVE",
+            timezoneId: "Asia/Ho_Chi_Minh",
+            workflowMode: "SCRUM",
+            heuristicMode: "BALANCED",
+          });
+        }
+        if (path === "/sprints") {
+          if (projectId === 100) {
+            markHeldA();
+            await blockedA;
+            if (mode === "late-failure") {
+              return route.fulfill({
+                status: 500,
+                contentType: "application/json",
+                body: JSON.stringify({ status: 500, message: "STALE_PROJECT_100_FAILURE" }),
+              });
+            }
+          }
+          return reply(route, [
+            {
+              id: sprintId,
+              projectId,
+              name: `Sprint ${projectId}`,
+              status: "ACTIVE",
+              version: 1,
+              startDate: "2026-12-20",
+              endDate: "2026-12-24",
+            },
+          ]);
+        }
+        if (path === "/members") {
+          return reply(route, [{ userId: 1, fullName: "Alex Rivera", role: "MANAGER" }]);
+        }
+        if (path === "/summary") {
+          return reply(route, {
+            totalTasks: 1,
+            todoTasks: 1,
+            inProgressTasks: 0,
+            doneTasks: 0,
+            reviewTasks: 0,
+            completionRate: 0,
+          });
+        }
+        if (path === "/analytics/burndown") {
+          return reply(route, {
+            projectId,
+            sprintId,
+            unit: "TASK_COUNT",
+            zone: "Asia/Ho_Chi_Minh",
+            from: "2026-12-20",
+            to: "2026-12-22",
+            coverage: {
+              status: "COMPLETE",
+              availableSince: "2026-12-20T00:00:00Z",
+              source: "TASK_ANALYTICS_HISTORY",
+              gaps: [],
+            },
+            days: [
+              {
+                date: "2026-12-20",
+                scopeTasks: 1,
+                remainingTasks: 1,
+                acceptedDoneTasks: 0,
+                legacyDoneTasks: 0,
+                selfAttestedDoneTasks: 0,
+              },
+              {
+                date: "2026-12-22",
+                scopeTasks: 1,
+                remainingTasks: 1,
+                acceptedDoneTasks: 0,
+                legacyDoneTasks: 0,
+                selfAttestedDoneTasks: 0,
+              },
+            ],
+          });
+        }
+        if (path === "/analytics/velocity") {
+          return reply(route, {
+            projectId,
+            unit: "TASK_COUNT",
+            zone: "Asia/Ho_Chi_Minh",
+            coverage: {
+              status: "NO_HISTORY",
+              availableSince: null,
+              source: "SPRINT_CLOSURE_SNAPSHOTS",
+              gaps: ["NO_CLOSED_SPRINTS"],
+            },
+            sprints: [],
+          });
+        }
+        if (path === "/analytics/workload") {
+          return reply(route, {
+            projectId,
+            asOf: "2026-12-22T02:00:00Z",
+            source: "CURRENT_TASK_STATE",
+            note: "Test fixture",
+            unassignedOpenTasks: 1,
+            unassignedOverdueTasks: 0,
+            members: [],
+          });
+        }
+        return reply(route, []);
+      });
+
+      await page.goto("/projects/100/analytics");
+      await requestedA;
+      await page.evaluate(() => {
+        window.history.pushState(null, "", "/projects/200/analytics");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      await expect(page.getByRole("heading", { name: "Review Project 200", exact: true })).toBeVisible();
+      await expect(page.getByTestId("burndown-svg")).toBeVisible();
+
+      const staleResponse = page.waitForResponse(
+        (res) => new URL(res.url()).pathname.endsWith("/v1/projects/100/sprints"),
+      );
+      releaseA();
+      await staleResponse;
+      await page.waitForTimeout(150);
+
+      expect(new URL(page.url()).pathname).toBe("/projects/200/analytics");
+      await expect(page.getByRole("heading", { name: "Review Project 200", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Review Project 100", exact: true })).toHaveCount(0);
+      await expect(page.getByTestId("burndown-svg")).toBeVisible();
+      await expect(page.getByText("STALE_PROJECT_100_FAILURE")).toHaveCount(0);
+    });
+  }
 });

@@ -250,6 +250,9 @@ export default function ProjectWorkspacePage() {
   const [projectSummary, setProjectSummary] = useState<ProjectSummary | null>(null);
   const [myUserId, setMyUserId] = useState<number | null>(null);
   const [loadedProjectId, setLoadedProjectId] = useState<number | null>(null);
+  const activeProjectIdRef = useRef<number | null>(currentProjectId);
+  const workspaceLoadEpochRef = useRef(0);
+  const tabLoadEpochRef = useRef(0);
   const [isLoadingTasks, setIsLoadingTasks] = useState(false);
 
   // Modals
@@ -373,7 +376,7 @@ export default function ProjectWorkspacePage() {
     setTimelineData(prev => prev ? processSprintGroups(prev) : null);
   };
 
-  const loadBaseData = async (pid: number) => {
+  const loadBaseData = async (pid: number, isCurrent: () => boolean) => {
     const [projRes, membersRes, sprintRes, summaryRes, profileRes, myProjectsRes] = await Promise.all([
       projectService.getProjectDetail(pid),
       projectService.getProjectMembers(pid),
@@ -383,6 +386,10 @@ export default function ProjectWorkspacePage() {
       projectService.getMyProjects(0, 100)
     ]);
 
+    if (!isCurrent()) {
+      return;
+    }
+
     setProject(projRes.data);
     setProjectMembers(membersRes.data);
     setSprints(sprintRes.data);
@@ -391,9 +398,19 @@ export default function ProjectWorkspacePage() {
     setMyProjects(myProjectsRes.data.content);
   };
 
-  const loadTabData = async (pid: number, tab: ViewMode) => {
+  const loadTabData = async (pid: number, tab: ViewMode, isCurrent?: () => boolean) => {
+    const wsEpoch = workspaceLoadEpochRef.current;
+    const localTabEpoch = isCurrent ? tabLoadEpochRef.current : ++tabLoadEpochRef.current;
+    const stillCurrent =
+      isCurrent ??
+      (() =>
+        activeProjectIdRef.current === pid &&
+        workspaceLoadEpochRef.current === wsEpoch &&
+        tabLoadEpochRef.current === localTabEpoch);
+
     if (tab === "board" || tab === "overview" || tab === "calendar") {
       const boardRes = await sprintService.getBoard(pid);
+      if (!stillCurrent()) return;
       setBoardData(boardRes.data);
       mergeTasks(boardRes.data?.tasks || []);
       return;
@@ -401,6 +418,7 @@ export default function ProjectWorkspacePage() {
 
     if (tab === "backlog") {
       const backlogRes = await sprintService.getBacklog(pid);
+      if (!stillCurrent()) return;
       setBacklogData(backlogRes.data);
       mergeTasks([
         ...backlogRes.data.unscheduledTasks,
@@ -411,27 +429,42 @@ export default function ProjectWorkspacePage() {
 
     if (tab === "timeline") {
       const timelineRes = await sprintService.getTimeline(pid);
+      if (!stillCurrent()) return;
       setTimelineData(timelineRes.data);
     }
   };
 
   const loadData = async (pid: number) => {
+    activeProjectIdRef.current = pid;
+    const epoch = ++workspaceLoadEpochRef.current;
+    tabLoadEpochRef.current += 1;
+    const isCurrent = () =>
+      activeProjectIdRef.current === pid && workspaceLoadEpochRef.current === epoch;
+
     setIsLoadingTasks(true);
     try {
       setProject(null);
+      setProjectMembers([]);
+      setProjectSummary(null);
       setSprints([]);
       setTasks([]);
       setBoardData(null);
       setBacklogData(null);
       setTimelineData(null);
       setLoadedProjectId(null);
-      await loadBaseData(pid);
-      await loadTabData(pid, activeTab);
+      await loadBaseData(pid, isCurrent);
+      if (!isCurrent()) return;
+      await loadTabData(pid, activeTab, isCurrent);
+      if (!isCurrent()) return;
       setLoadedProjectId(pid);
     } catch (error) {
-      toast.error(getApiErrorMessage(error));
+      if (isCurrent()) {
+        toast.error(getApiErrorMessage(error));
+      }
     } finally {
-      setIsLoadingTasks(false);
+      if (isCurrent()) {
+        setIsLoadingTasks(false);
+      }
     }
   };
 
@@ -439,10 +472,15 @@ export default function ProjectWorkspacePage() {
   const loadSelectedTab = useEffectEvent(loadTabData);
 
   useEffect(() => {
+    activeProjectIdRef.current = currentProjectId ?? null;
     if (currentProjectId) {
       void loadProjectOnChange(currentProjectId);
       projectStorage.setLastProjectId(currentProjectId);
     }
+    return () => {
+      workspaceLoadEpochRef.current += 1;
+      tabLoadEpochRef.current += 1;
+    };
   }, [currentProjectId]);
 
   useEffect(() => {
@@ -450,10 +488,31 @@ export default function ProjectWorkspacePage() {
       return;
     }
 
+    const wsEpoch = workspaceLoadEpochRef.current;
+    const tabEpoch = ++tabLoadEpochRef.current;
+    let cancelled = false;
+    const isCurrent = () =>
+      !cancelled &&
+      activeProjectIdRef.current === currentProjectId &&
+      workspaceLoadEpochRef.current === wsEpoch &&
+      tabLoadEpochRef.current === tabEpoch;
+
     setIsLoadingTasks(true);
-    loadSelectedTab(currentProjectId, activeTab)
-      .catch(error => toast.error(getApiErrorMessage(error)))
-      .finally(() => setIsLoadingTasks(false));
+    loadSelectedTab(currentProjectId, activeTab, isCurrent)
+      .catch(error => {
+        if (isCurrent()) {
+          toast.error(getApiErrorMessage(error));
+        }
+      })
+      .finally(() => {
+        if (isCurrent()) {
+          setIsLoadingTasks(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [activeTab, currentProjectId, loadedProjectId]);
 
   useEffect(() => {
