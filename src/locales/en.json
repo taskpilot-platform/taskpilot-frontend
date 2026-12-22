@@ -1337,5 +1337,86 @@
       "terms": "Terms of Service",
       "copyright": "© 2026 TaskPilot Platform. All rights reserved."
     }
+  },
+  "analytics": {
+    "tab_title": "Analytics",
+    "title": "Project Analytics",
+    "subtitle": "Operational progress from recorded history and immutable sprint closure snapshots.",
+    "refresh": "Refresh",
+    "unit_badge": "Unit: {{unit}}",
+    "zone_badge": "Zone: {{zone}}",
+    "loading": "Loading analytics...",
+    "error_title": "Unable to load analytics",
+    "no_sprints": "Create a sprint to inspect historical burndown.",
+    "select_sprint": "Sprint",
+    "from_date": "From",
+    "to_date": "To",
+    "zone_label": "Timezone",
+    "apply_filters": "Apply",
+    "velocity_limit": "Closed sprints",
+    "coverage": {
+      "COMPLETE": "COMPLETE",
+      "PARTIAL": "PARTIAL",
+      "NO_HISTORY": "NO_HISTORY",
+      "MISSING_SNAPSHOT": "Missing snapshot",
+      "INVALID_SNAPSHOT": "Invalid snapshot"
+    },
+    "source": {
+      "TASK_ANALYTICS_HISTORY": "Task analytics history",
+      "SPRINT_CLOSURE_SNAPSHOTS": "Sprint closure snapshots",
+      "CURRENT_TASK_STATE": "Current task state"
+    },
+    "available_since": "History available since: {{time}}",
+    "available_since_none": "History not yet recorded for this range.",
+    "missing_value": "—",
+    "burndown": {
+      "title": "Sprint Burndown",
+      "description": "Remaining tasks are sprint scope minus independently accepted DONE tasks. Legacy and self-attested completions are listed separately.",
+      "svg_label": "Burndown chart in task count showing remaining, scope, and accepted done tasks per day",
+      "no_history": "No history recorded for the selected sprint range. Missing days remain blank instead of showing fabricated zeros.",
+      "legend_remaining": "Remaining (not accepted)",
+      "legend_scope": "Scope",
+      "legend_accepted": "Accepted DONE",
+      "col_date": "Date",
+      "col_scope": "Scope",
+      "col_remaining": "Remaining",
+      "col_accepted": "Accepted DONE",
+      "col_legacy": "Legacy DONE",
+      "col_self_attested": "Self-attested DONE"
+    },
+    "velocity": {
+      "title": "Sprint Velocity",
+      "description": "Immutable counts captured at sprint closure. Post-close corrections appear separately.",
+      "svg_label": "Velocity bar chart in task count showing accepted, legacy, and self-attested done tasks per closed sprint",
+      "empty": "No closed sprints yet.",
+      "legend_accepted": "Accepted DONE",
+      "legend_legacy": "Legacy DONE",
+      "legend_self_attested": "Self-attested DONE",
+      "col_sprint": "Sprint",
+      "col_closed_at": "Closed at",
+      "col_accepted": "Accepted DONE",
+      "col_legacy": "Legacy DONE",
+      "col_self_attested": "Self-attested DONE",
+      "col_carried": "Carried over",
+      "col_status": "Snapshot",
+      "col_corrections": "Corrections",
+      "corrections_none": "None",
+      "corrections_label": "{{count}} correction(s)"
+    },
+    "workload": {
+      "title": "Team Workload",
+      "description": "Current operational load snapshot across active project members.",
+      "disclaimer": "Operational current task load only; not a measure of personnel quality. Workload score reflects the user's global profile load.",
+      "as_of": "As of: {{time}}",
+      "svg_label": "Horizontal bar chart of current open and overdue tasks per project member",
+      "empty": "No members in this project yet.",
+      "unassigned_summary": "{{open}} unassigned open task(s), {{overdue}} overdue",
+      "legend_open": "Open tasks",
+      "legend_overdue": "Overdue tasks",
+      "col_member": "Member",
+      "col_open": "Open",
+      "col_overdue": "Overdue",
+      "col_score": "Global workload score"
+    }
   }
 }
