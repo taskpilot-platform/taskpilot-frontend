@@ -251,9 +251,20 @@ export default function ProjectWorkspacePage() {
   const [myUserId, setMyUserId] = useState<number | null>(null);
   const [loadedProjectId, setLoadedProjectId] = useState<number | null>(null);
   const activeProjectIdRef = useRef<number | null>(currentProjectId);
+  const projectRouteEpochRef = useRef(0);
   const workspaceLoadEpochRef = useRef(0);
   const tabLoadEpochRef = useRef(0);
   const [isLoadingTasks, setIsLoadingTasks] = useState(false);
+
+  const captureProjectSession = () => {
+    const originProjectId = currentProjectId;
+    const originTab = activeTab;
+    const originRouteEpoch = projectRouteEpochRef.current;
+    const isOriginSession = () =>
+      activeProjectIdRef.current === originProjectId &&
+      projectRouteEpochRef.current === originRouteEpoch;
+    return { originProjectId, originTab, isOriginSession };
+  };
 
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -399,6 +410,9 @@ export default function ProjectWorkspacePage() {
   };
 
   const loadTabData = async (pid: number, tab: ViewMode, isCurrent?: () => boolean) => {
+    if (activeProjectIdRef.current !== pid || (isCurrent && !isCurrent())) {
+      return;
+    }
     const wsEpoch = workspaceLoadEpochRef.current;
     const localTabEpoch = isCurrent ? tabLoadEpochRef.current : ++tabLoadEpochRef.current;
     const stillCurrent =
@@ -435,7 +449,9 @@ export default function ProjectWorkspacePage() {
   };
 
   const loadData = async (pid: number) => {
-    activeProjectIdRef.current = pid;
+    if (activeProjectIdRef.current !== pid) {
+      return;
+    }
     const epoch = ++workspaceLoadEpochRef.current;
     tabLoadEpochRef.current += 1;
     const isCurrent = () =>
@@ -472,12 +488,15 @@ export default function ProjectWorkspacePage() {
   const loadSelectedTab = useEffectEvent(loadTabData);
 
   useEffect(() => {
-    activeProjectIdRef.current = currentProjectId ?? null;
-    if (currentProjectId) {
-      void loadProjectOnChange(currentProjectId);
-      projectStorage.setLastProjectId(currentProjectId);
+    const nextProjectId = Number.isFinite(currentProjectId) && currentProjectId > 0 ? currentProjectId : null;
+    activeProjectIdRef.current = nextProjectId;
+    projectRouteEpochRef.current += 1;
+    if (nextProjectId) {
+      void loadProjectOnChange(nextProjectId);
+      projectStorage.setLastProjectId(nextProjectId);
     }
     return () => {
+      projectRouteEpochRef.current += 1;
       workspaceLoadEpochRef.current += 1;
       tabLoadEpochRef.current += 1;
     };
@@ -523,9 +542,11 @@ export default function ProjectWorkspacePage() {
     }
   }, [tabId, activeTab, currentProjectId, navigate]);
 
+  const openTaskDetailOnRoute = useEffectEvent((taskId: number) => openTaskDetail(taskId));
+
   useEffect(() => {
     if (currentTaskId && !isTaskDetailOpen) {
-      openTaskDetail(currentTaskId);
+      void openTaskDetailOnRoute(currentTaskId);
     }
   }, [currentTaskId, isTaskDetailOpen]);
 
@@ -549,6 +570,7 @@ export default function ProjectWorkspacePage() {
   };
 
   const onSubmitCreate = async (values: z.infer<typeof formSchema>) => {
+    const { originProjectId, isOriginSession } = captureProjectSession();
     try {
       if (!isValidTaskDateRange(values.startDate, values.dueDate, project?.timezoneId)) {
         const message = t("tasks.date_range_error");
@@ -571,7 +593,7 @@ export default function ProjectWorkspacePage() {
       createIntentRequestIdRef.current = requestId;
       await taskService.createTask(
         {
-          projectId: currentProjectId,
+          projectId: originProjectId,
           sprintId: selectedSprintId ?? undefined,
           title: values.title,
           description: values.description,
@@ -584,30 +606,35 @@ export default function ProjectWorkspacePage() {
         },
         requestId,
       );
+      if (!isOriginSession()) return;
       toast.success("Task created successfully");
       setIsCreateModalOpen(false);
       createIntentRequestIdRef.current = null;
       form.reset();
       setCreateTaskSprintId(null);
-      void loadData(currentProjectId);
+      void loadData(originProjectId);
     } catch (error) {
+      if (!isOriginSession()) return;
       toast.error(getApiErrorMessage(error));
     }
   };
 
   const onSubmitSprint = async (values: { name: string; goal: string; startDate: string; endDate: string }) => {
+    const { originProjectId, isOriginSession } = captureProjectSession();
     try {
-      await sprintService.createSprint(currentProjectId, {
+      await sprintService.createSprint(originProjectId, {
         name: values.name,
         goal: values.goal || undefined,
         startDate: values.startDate || undefined,
         endDate: values.endDate || undefined,
       });
+      if (!isOriginSession()) return;
       toast.success("Sprint created");
       setIsSprintDialogOpen(false);
       sprintForm.reset();
-      void loadData(currentProjectId);
+      void loadData(originProjectId);
     } catch (error) {
+      if (!isOriginSession()) return;
       toast.error(getApiErrorMessage(error));
     }
   };
@@ -625,18 +652,21 @@ export default function ProjectWorkspacePage() {
 
   const onSubmitEditSprint = async (values: { name: string; goal: string; startDate: string; endDate: string }) => {
     if (!selectedSprintToEdit) return;
+    const { originProjectId, isOriginSession } = captureProjectSession();
     try {
-      await sprintService.updateSprint(currentProjectId, selectedSprintToEdit.id, {
+      await sprintService.updateSprint(originProjectId, selectedSprintToEdit.id, {
         name: values.name,
         goal: values.goal || undefined,
         startDate: values.startDate || undefined,
         endDate: values.endDate || undefined,
       });
+      if (!isOriginSession()) return;
       toast.success("Sprint updated successfully");
       setIsEditSprintDialogOpen(false);
       setSelectedSprintToEdit(null);
-      void loadData(currentProjectId);
+      void loadData(originProjectId);
     } catch (error) {
+      if (!isOriginSession()) return;
       toast.error(getApiErrorMessage(error));
     }
   };
@@ -646,35 +676,42 @@ export default function ProjectWorkspacePage() {
       setSprintToComplete(sprint);
       return;
     }
+    const { originProjectId, isOriginSession } = captureProjectSession();
     try {
-      if (action === "start") await sprintService.startSprint(currentProjectId, sprint.id);
+      if (action === "start") await sprintService.startSprint(originProjectId, sprint.id);
       if (action === "delete") {
         const isConfirm = await confirm({
           title: t("sprints.delete_title", { defaultValue: "Xóa Sprint" }),
           message: t("sprints.delete_confirm", { defaultValue: "Delete this planning sprint? Tasks will return to Backlog / Unscheduled." }),
           variant: "destructive",
         });
-        if (!isConfirm) return;
-        await sprintService.deleteSprint(currentProjectId, sprint.id);
+        if (!isConfirm || !isOriginSession()) return;
+        await sprintService.deleteSprint(originProjectId, sprint.id);
       }
+      if (!isOriginSession()) return;
       toast.success("Sprint updated");
-      void loadData(currentProjectId);
+      void loadData(originProjectId);
     } catch (error) {
+      if (!isOriginSession()) return;
       toast.error(getApiErrorMessage(error));
     }
   };
 
   const openTaskDetail = async (taskId: number) => {
+    const { isOriginSession } = captureProjectSession();
     try {
       const res = await taskService.getTaskById(taskId);
+      if (!isOriginSession()) return;
       setSelectedTaskDetail(res.data);
       setIsTaskDetailOpen(true);
     } catch (error) {
+      if (!isOriginSession()) return;
       toast.error(getApiErrorMessage(error));
     }
   };
 
   const notifyAndRefreshMissingTaskVersion = async (taskId?: number) => {
+    const { originProjectId, originTab, isOriginSession } = captureProjectSession();
     toast.error(
       t("tasks.missing_version_error", {
         defaultValue: "Task version is missing or stale. Refreshing latest task details.",
@@ -683,6 +720,7 @@ export default function ProjectWorkspacePage() {
     if (taskId !== undefined) {
       try {
         const fresh = await taskService.getTaskById(taskId);
+        if (!isOriginSession()) return;
         if (selectedTaskDetail?.task.id === taskId) {
           setSelectedTaskDetail(fresh.data);
         }
@@ -690,7 +728,8 @@ export default function ProjectWorkspacePage() {
         // Ignore refresh error after surfacing missing version notice
       }
     }
-    void loadTabData(currentProjectId, activeTab);
+    if (!isOriginSession()) return;
+    void loadTabData(originProjectId, originTab);
   };
 
   const onUpdateTask = async (payload: TaskSidebarPatchPayload) => {
@@ -699,6 +738,7 @@ export default function ProjectWorkspacePage() {
       await notifyAndRefreshMissingTaskVersion(selectedTaskDetail.task.id);
       return;
     }
+    const { originProjectId, originTab, isOriginSession } = captureProjectSession();
     const nextStartDate = Object.prototype.hasOwnProperty.call(payload, "startDate")
       ? payload.startDate
       : selectedTaskDetail.task.startDate;
@@ -727,19 +767,23 @@ export default function ProjectWorkspacePage() {
         expectedTaskVersion: selectedTaskDetail.task.version,
         requestId: createRequestId(),
       });
+      if (!isOriginSession()) return;
       toast.success("Task updated successfully");
 
       updateTaskInAllStates(selectedTaskDetail.task.id, updatedRes.data);
 
       const res = await taskService.getTaskById(selectedTaskDetail.task.id);
+      if (!isOriginSession()) return;
       setSelectedTaskDetail(res.data);
     } catch (error) {
+      if (!isOriginSession()) return;
       toast.error(getApiErrorMessage(error));
       if (isTaskVersionConflictError(error)) {
         try {
           const fresh = await taskService.getTaskById(selectedTaskDetail.task.id);
+          if (!isOriginSession()) return;
           setSelectedTaskDetail(fresh.data);
-          void loadTabData(currentProjectId, activeTab);
+          void loadTabData(originProjectId, originTab);
         } catch {
           // Ignore refresh error after surfacing original conflict
         }
@@ -754,33 +798,37 @@ export default function ProjectWorkspacePage() {
       await notifyAndRefreshMissingTaskVersion(selectedTaskDetail.task.id);
       return;
     }
+    const { originProjectId, originTab, isOriginSession } = captureProjectSession();
     const isConfirm = await confirm({
       title: t("tasks.delete_title", { defaultValue: "Xóa công việc" }),
       message: t("tasks.delete_confirm", { defaultValue: "Are you sure you want to delete this task? This will also delete all subtasks." }),
       variant: "destructive",
     });
-    if (!isConfirm) return;
+    if (!isConfirm || !isOriginSession()) return;
 
     try {
       await taskService.deleteTask(selectedTaskDetail.task.id, selectedTaskDetail.task.version, createRequestId());
+      if (!isOriginSession()) return;
       toast.success("Task deleted successfully");
       setIsTaskDetailOpen(false);
-      void loadData(currentProjectId);
+      void loadData(originProjectId);
     } catch (error) {
+      if (!isOriginSession()) return;
       toast.error(getApiErrorMessage(error));
       if (isTaskVersionConflictError(error)) {
-        void loadTabData(currentProjectId, activeTab);
+        void loadTabData(originProjectId, originTab);
       }
     }
   };
 
   const onCreateSubtask = async (title: string) => {
     if (!selectedTaskDetail) return;
+    const { originProjectId, isOriginSession } = captureProjectSession();
     try {
       const requestId = createRequestId();
       await taskService.createTask(
         {
-          projectId: currentProjectId,
+          projectId: originProjectId,
           parentId: selectedTaskDetail.task.id,
           title,
           position: 0,
@@ -788,12 +836,15 @@ export default function ProjectWorkspacePage() {
         },
         requestId,
       );
+      if (!isOriginSession()) return;
       toast.success("Subtask created");
 
       const res = await taskService.getTaskById(selectedTaskDetail.task.id);
+      if (!isOriginSession()) return;
       setSelectedTaskDetail(res.data);
-      void loadData(currentProjectId);
+      void loadData(originProjectId);
     } catch (error) {
+      if (!isOriginSession()) return;
       toast.error(getApiErrorMessage(error));
       throw error;
     }
@@ -843,6 +894,7 @@ export default function ProjectWorkspacePage() {
       return;
     }
 
+    const { originProjectId, originTab, isOriginSession } = captureProjectSession();
     if (status === "DONE") {
       if (task.status !== "REVIEW") {
         toast.error("Task must be submitted for review before marking Done.");
@@ -850,6 +902,7 @@ export default function ProjectWorkspacePage() {
       }
       try {
         const wfRes = await taskService.getTaskWorkflow(task.id);
+        if (!isOriginSession()) return;
         const wf = wfRes.data;
         if (wf.legacyReviewMissingSubmission) {
           setBoardWorkflowDialog({ kind: "recover_legacy_review", task, workflow: wf });
@@ -863,6 +916,7 @@ export default function ProjectWorkspacePage() {
           toast.error("Only an active project manager can complete this review.");
         }
       } catch (error) {
+        if (!isOriginSession()) return;
         toast.error(getApiErrorMessage(error));
       }
       return;
@@ -880,6 +934,7 @@ export default function ProjectWorkspacePage() {
     if (task.status === "REVIEW") {
       try {
         const wfRes = await taskService.getTaskWorkflow(task.id);
+        if (!isOriginSession()) return;
         const wf = wfRes.data;
         if (wf.legacyReviewMissingSubmission) {
           setBoardWorkflowDialog({ kind: "recover_legacy_review", task, workflow: wf });
@@ -891,6 +946,7 @@ export default function ProjectWorkspacePage() {
           toast.error("Leaving REVIEW requires submission withdrawal or manager return.");
         }
       } catch (error) {
+        if (!isOriginSession()) return;
         toast.error(getApiErrorMessage(error));
       }
       return;
@@ -908,10 +964,12 @@ export default function ProjectWorkspacePage() {
         },
         createRequestId(),
       );
+      if (!isOriginSession()) return;
       updateTaskInAllStates(taskId, updated.data);
     } catch (error) {
+      if (!isOriginSession()) return;
       toast.error(getApiErrorMessage(error));
-      void loadTabData(currentProjectId, activeTab);
+      void loadTabData(originProjectId, originTab);
     }
   };
 
@@ -929,26 +987,34 @@ export default function ProjectWorkspacePage() {
       return;
     }
 
+    const { originProjectId, originTab, isOriginSession } = captureProjectSession();
     updateTaskInAllStates(taskId, { sprintId });
     try {
       await taskService.updateTaskSprint(taskId, sprintId, task.version, createRequestId());
-      void loadTabData(currentProjectId, activeTab);
+      if (!isOriginSession()) return;
+      void loadTabData(originProjectId, originTab);
     } catch (error) {
+      if (!isOriginSession()) return;
       toast.error(getApiErrorMessage(error));
-      void loadTabData(currentProjectId, activeTab);
+      void loadTabData(originProjectId, originTab);
     }
   };
 
   const openMemberDetail = async (member: ProjectMember) => {
+    const { originProjectId, isOriginSession } = captureProjectSession();
     setSelectedMemberForDetail(member);
     setIsLoadingMemberTasks(true);
     try {
-      const res = await taskService.getTasksByProject(currentProjectId);
+      const res = await taskService.getTasksByProject(originProjectId);
+      if (!isOriginSession()) return;
       setMemberTasks(res.data.filter(t => t.assigneeId === member.userId));
     } catch (err) {
+      if (!isOriginSession()) return;
       toast.error(getApiErrorMessage(err));
     } finally {
-      setIsLoadingMemberTasks(false);
+      if (isOriginSession()) {
+        setIsLoadingMemberTasks(false);
+      }
     }
   };
 
@@ -2072,16 +2138,19 @@ export default function ProjectWorkspacePage() {
         onUpdateTask={isArchived ? async () => { } : onUpdateTask}
         onCreateSubtask={isArchived ? async () => { } : onCreateSubtask}
         onWorkflowChanged={async () => {
+          const { originProjectId, originTab, isOriginSession } = captureProjectSession();
           if (selectedTaskDetail) {
             try {
               const fresh = await taskService.getTaskById(selectedTaskDetail.task.id);
+              if (!isOriginSession()) return;
               setSelectedTaskDetail(fresh.data);
             } catch {
               // Ignore detail refresh failure if task was moved/changed
             }
           }
-          void loadTabData(currentProjectId, activeTab);
-          void loadData(currentProjectId);
+          if (!isOriginSession()) return;
+          void loadTabData(originProjectId, originTab);
+          void loadData(originProjectId);
         }}
         onOpenTaskDetail={openTaskDetail}
         isManager={isManager}
