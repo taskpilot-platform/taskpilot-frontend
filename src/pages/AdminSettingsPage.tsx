@@ -1,17 +1,23 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  ArrowDown,
+  ArrowUp,
+  GripVertical,
+  Pencil,
   RefreshCw,
+  RotateCcw,
   Search,
   Settings,
   ShieldAlert,
   SlidersHorizontal,
+  Trash2,
   X,
-  GripVertical
 } from "lucide-react";
 import { toast } from "react-toastify";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -35,48 +41,107 @@ import {
 } from "@/components/ui/table";
 import { getApiErrorMessage } from "@/lib/http";
 import { adminSettingsService } from "@/services/admin.service";
-import type { SystemSettingResponse } from "@/types/admin";
+import type { AiModelCatalogDto, SystemSettingResponse } from "@/types/admin";
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
-function readPriorityModels(value: unknown): { provider: string; model: string }[] {
+interface PriorityModelItem {
+  provider: string;
+  model: string;
+}
+
+type ModelEntryStatus =
+  | "VERIFIED"
+  | "BLOCKED"
+  | "RETIRED"
+  | "UNVERIFIED"
+  | "UNSUPPORTED_PROVIDER"
+  | "DUPLICATE";
+
+interface ClassifiedModelEntry {
+  status: ModelEntryStatus;
+  reason: string | null;
+  providerAvailable: boolean;
+  tools: boolean;
+}
+
+function readPriorityModels(value: unknown): PriorityModelItem[] {
   const models = asRecord(value).models;
   const rows: unknown[] = Array.isArray(models) ? models : Array.isArray(value) ? value : [];
   return rows.flatMap((row) => {
     const item = asRecord(row);
     return typeof item.provider === "string" && typeof item.model === "string"
-      ? [{ provider: item.provider, model: item.model }] : [];
+      ? [{ provider: item.provider.trim().toUpperCase(), model: item.model.trim() }]
+      : [];
   });
 }
 
-const ALL_SUPPORTED_MODELS = [
-  { provider: "GEMINI", model: "gemini-3.5-flash" },
-  { provider: "GEMINI", model: "gemini-2.5-flash" },
-  { provider: "GEMINI", model: "gemini-3.1-flash-lite" },
-  { provider: "GEMINI", model: "gemini-2.5-flash-lite" },
-  { provider: "GEMINI", model: "gemini-2.5-pro" },
-  { provider: "GEMINI", model: "gemini-2.0-flash" },
-  { provider: "GEMINI", model: "gemini-2.0-flash-lite" },
-  { provider: "GEMINI", model: "gemini-3.1-pro-preview" },
-  { provider: "GEMINI", model: "gemma-4-26b-a4b-it" },
-  { provider: "GITHUB", model: "gpt-4o" },
-  { provider: "GITHUB", model: "DeepSeek-R1" },
-  { provider: "GROQ", model: "meta-llama/llama-4-scout-17b-16e-instruct" },
-  { provider: "GROQ", model: "llama-3.3-70b-versatile" },
-  { provider: "GROQ", model: "llama-3.1-8b-instant" },
-  { provider: "OPENROUTER", model: "google/gemma-4-31b-it:free" },
-  { provider: "OPENROUTER", model: "nvidia/nemotron-3-ultra-550b-a55b:free" },
-  { provider: "OPENROUTER", model: "poolside/laguna-m.1:free" },
-  { provider: "OPENROUTER", model: "openai/gpt-oss-120b:free" },
-  { provider: "OPENROUTER", model: "moonshotai/kimi-k2.6:free" },
-  { provider: "OPENROUTER", model: "z-ai/glm-4.5-air:free" },
-  { provider: "OPENROUTER", model: "poolside/laguna-xs.2:free" },
-  { provider: "OPENROUTER", model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free" },
-  { provider: "OPENROUTER", model: "google/gemma-4-26b-a4b-it:free" },
-  { provider: "OPENROUTER", model: "openai/gpt-oss-20b:free" }
-];
+function classifyModelEntry(
+  item: PriorityModelItem,
+  index: number,
+  allItems: PriorityModelItem[],
+  catalog: AiModelCatalogDto | null,
+): ClassifiedModelEntry {
+  const provider = item.provider.trim().toUpperCase();
+  const model = item.model.trim();
+  const identity = `${provider}:${model.toLowerCase()}`;
+
+  if (!catalog) {
+    return { status: "UNVERIFIED", reason: null, providerAvailable: true, tools: false };
+  }
+
+  const firstIndex = allItems.findIndex(
+    (entry) => `${entry.provider.trim().toUpperCase()}:${entry.model.trim().toLowerCase()}` === identity,
+  );
+  if (firstIndex !== -1 && firstIndex < index) {
+    return { status: "DUPLICATE", reason: null, providerAvailable: true, tools: false };
+  }
+
+  if (!catalog.supportedProviders.map((p) => p.toUpperCase()).includes(provider)) {
+    return { status: "UNSUPPORTED_PROVIDER", reason: null, providerAvailable: false, tools: false };
+  }
+
+  const lowerModel = model.toLowerCase();
+  if (catalog.retiredPatterns.some((pat) => lowerModel.includes(pat.toLowerCase()))) {
+    return { status: "RETIRED", reason: null, providerAvailable: false, tools: false };
+  }
+
+  const blocked = catalog.blockedModels.find(
+    (entry) => entry.provider.toUpperCase() === provider && entry.model.toLowerCase() === lowerModel,
+  );
+  if (blocked) {
+    return { status: "BLOCKED", reason: blocked.reason, providerAvailable: blocked.providerAvailable, tools: false };
+  }
+
+  const verified = catalog.verifiedModels.find(
+    (entry) => entry.provider.toUpperCase() === provider && entry.model.toLowerCase() === lowerModel,
+  );
+  if (verified) {
+    return {
+      status: verified.status === "VERIFIED" ? "VERIFIED" : (verified.status as ModelEntryStatus),
+      reason: verified.reason,
+      providerAvailable: verified.providerAvailable,
+      tools: verified.tools,
+    };
+  }
+
+  return { status: "UNVERIFIED", reason: null, providerAvailable: true, tools: false };
+}
+
+function getStatusBadgeVariant(status: ModelEntryStatus): "default" | "secondary" | "destructive" | "outline" {
+  switch (status) {
+    case "VERIFIED":
+      return "secondary";
+    case "RETIRED":
+    case "BLOCKED":
+    case "UNSUPPORTED_PROVIDER":
+      return "destructive";
+    default:
+      return "outline";
+  }
+}
 
 export default function AdminSettingsPage() {
   const { t } = useTranslation();
@@ -107,13 +172,86 @@ export default function AdminSettingsPage() {
   const [whitelistIpsState, setWhitelistIpsState] = useState<string>("");
   const [fallbackValueStr, setFallbackValueStr] = useState<string>("");
 
-  interface PriorityModelItem {
-    provider: string;
-    model: string;
-  }
   const [modelPriorityState, setModelPriorityState] = useState<PriorityModelItem[]>([]);
+  const [modelCatalog, setModelCatalog] = useState<AiModelCatalogDto | null>(null);
+  const [isCatalogLoading, setIsCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [modelToAdd, setModelToAdd] = useState<string>("");
   const [isPriorityModalOpen, setIsPriorityModalOpen] = useState(false);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const catalogRequestIdRef = useRef(0);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      catalogRequestIdRef.current += 1;
+    };
+  }, []);
+
+  const loadModelCatalog = async () => {
+    const requestId = ++catalogRequestIdRef.current;
+    setIsCatalogLoading(true);
+    setCatalogError(null);
+    setModelCatalog(null);
+    try {
+      const response = await adminSettingsService.getModelCatalog();
+      if (!isMountedRef.current || requestId !== catalogRequestIdRef.current) return;
+      setModelCatalog(response.data);
+    } catch (error) {
+      if (!isMountedRef.current || requestId !== catalogRequestIdRef.current) return;
+      setModelCatalog(null);
+      setCatalogError(getApiErrorMessage(error));
+    } finally {
+      if (isMountedRef.current && requestId === catalogRequestIdRef.current) {
+        setIsCatalogLoading(false);
+      }
+    }
+  };
+
+  const handlePriorityModalOpenChange = (open: boolean) => {
+    if (!open) {
+      catalogRequestIdRef.current += 1;
+      setIsCatalogLoading(false);
+      setCatalogError(null);
+      setModelCatalog(null);
+    }
+    setIsPriorityModalOpen(open);
+  };
+
+  const openModelPriorityModal = (setting: SystemSettingResponse) => {
+    setModelPriorityState(readPriorityModels(setting.valueJson));
+    setModelToAdd("");
+    setModelCatalog(null);
+    setCatalogError(null);
+    setIsPriorityModalOpen(true);
+    void loadModelCatalog();
+  };
+
+  const classifiedPriorityModels = useMemo(
+    () => modelPriorityState.map((item, idx) => ({
+      item,
+      index: idx,
+      meta: classifyModelEntry(item, idx, modelPriorityState, modelCatalog),
+    })),
+    [modelPriorityState, modelCatalog],
+  );
+
+  const invalidPriorityCount = useMemo(
+    () => classifiedPriorityModels.filter((entry) => entry.meta.status !== "VERIFIED").length,
+    [classifiedPriorityModels],
+  );
+
+  const availableVerifiedToAdd = useMemo(() => {
+    if (!modelCatalog) return [];
+    const existing = new Set(
+      modelPriorityState.map((m) => `${m.provider.toUpperCase()}:${m.model.toLowerCase()}`),
+    );
+    return modelCatalog.verifiedModels.filter(
+      (entry) => entry.status === "VERIFIED" && !existing.has(`${entry.provider.toUpperCase()}:${entry.model.toLowerCase()}`),
+    );
+  }, [modelCatalog, modelPriorityState]);
 
 
   const selectedSetting = useMemo(
@@ -223,31 +361,7 @@ export default function AdminSettingsPage() {
           setWhitelistIpsState("");
         }
       } else if (key === "ai.model_priority") {
-        const dbModels = readPriorityModels(val);
-
-        const merged: PriorityModelItem[] = [];
-        const seen = new Set<string>();
-
-        dbModels.forEach((m) => {
-          if (m && m.provider && m.model) {
-            const keyStr = `${m.provider.toUpperCase()}:${m.model}`;
-            if (!seen.has(keyStr)) {
-              seen.add(keyStr);
-              merged.push({ provider: m.provider.toUpperCase(), model: m.model });
-            }
-          }
-        });
-
-        ALL_SUPPORTED_MODELS.forEach(m => {
-          const keyStr = `${m.provider.toUpperCase()}:${m.model}`;
-          if (!seen.has(keyStr)) {
-            seen.add(keyStr);
-            merged.push({ provider: m.provider.toUpperCase(), model: m.model });
-          }
-        });
-
-        setModelPriorityState(merged);
-
+        setModelPriorityState(readPriorityModels(val));
       } else {
         setFallbackValueStr(JSON.stringify(val, null, 2));
       }
@@ -367,7 +481,7 @@ export default function AdminSettingsPage() {
       case "whitelist_ips":
         return "Nhập các địa chỉ IP hợp lệ (IPv4 hoặc IPv6), mỗi địa chỉ IP nằm trên một dòng riêng biệt.";
       case "ai.model_priority":
-        return "Mảng các đối tượng chứa tên nhà cung cấp (provider) và mô hình (model) theo thứ tự ưu tiên giảm dần. Ví dụ: [{\"provider\": \"GEMINI\", \"model\": \"gemma-4-26b-a4b-it\"}].";
+        return "Mảng các đối tượng { provider, model } đã được backend xác minh. Để [] để dùng Default Chain từ application.yml.";
       default:
         return "Phụ thuộc vào loại cấu hình cụ thể.";
     }
@@ -417,24 +531,68 @@ export default function AdminSettingsPage() {
     setDraggedIndex(null);
   };
 
-  const handleSavePriority = async () => {
+  const handleMoveModel = (index: number, delta: -1 | 1) => {
+    const nextIndex = index + delta;
+    if (nextIndex < 0 || nextIndex >= modelPriorityState.length) return;
+    const updated = [...modelPriorityState];
+    const [moved] = updated.splice(index, 1);
+    updated.splice(nextIndex, 0, moved);
+    setModelPriorityState(updated);
+  };
+
+  const handleRemoveModel = (index: number) => {
+    setModelPriorityState((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleRemoveInvalidModels = () => {
+    if (!modelCatalog || isCatalogLoading || catalogError) return;
+    setModelPriorityState((prev) =>
+      prev.filter((item, idx) => classifyModelEntry(item, idx, prev, modelCatalog).status === "VERIFIED"),
+    );
+  };
+
+  const handleAddVerifiedModel = () => {
+    if (!modelToAdd) return;
+    const sep = modelToAdd.indexOf(":");
+    if (sep <= 0) return;
+    const provider = modelToAdd.slice(0, sep);
+    const model = modelToAdd.slice(sep + 1);
+    setModelPriorityState((prev) => [...prev, { provider, model }]);
+    setModelToAdd("");
+  };
+
+  const persistPriorityModels = async (nextModels: PriorityModelItem[]) => {
+    const currentSetting = settings.find((s) => s.keyName === "ai.model_priority");
     setIsMutating(true);
     try {
       await adminSettingsService.updateSetting({
         keyName: "ai.model_priority",
-        valueJson: { models: modelPriorityState },
-        description: "Thứ tự ưu tiên của các mô hình AI (Model Waterfall) khi định tuyến câu hỏi và xử lý tác vụ của Copilot.",
+        valueJson: { models: nextModels },
+        description: currentSetting?.description || undefined,
       });
 
-      setSettings(prev => prev.map(s => s.keyName === "ai.model_priority" ? { ...s, valueJson: { models: modelPriorityState } } : s));
+      setModelPriorityState(nextModels);
+      setSettings((prev) =>
+        prev.map((s) => (s.keyName === "ai.model_priority" ? { ...s, valueJson: { models: nextModels } } : s)),
+      );
       toast.success(t("projects.update_success"));
-      setIsPriorityModalOpen(false);
+      handlePriorityModalOpenChange(false);
       await loadSettingsList(keyword, true);
     } catch (error) {
       toast.error(getApiErrorMessage(error));
     } finally {
       setIsMutating(false);
     }
+  };
+
+  const handleSavePriority = async () => {
+    if (!modelCatalog || catalogError || invalidPriorityCount > 0) return;
+    await persistPriorityModels(modelPriorityState);
+  };
+
+  const handleResetPriority = async () => {
+    if (!modelCatalog || catalogError) return;
+    await persistPriorityModels([]);
   };
 
   // Render form fields dynamically
@@ -692,12 +850,13 @@ export default function AdminSettingsPage() {
                     <TableHead>{t("admin.system_settings.key_name")}</TableHead>
                     <TableHead>{t("admin.system_settings.value_json")}</TableHead>
                     <TableHead>{t("admin.system_settings.desc_label")}</TableHead>
+                    <TableHead className="w-[100px] text-right">{t("admin.system_settings.edit_btn")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {settings.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={3} className="py-8 text-center text-muted-foreground">
+                      <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
                         {t("skills.no_data")}
                       </TableCell>
                     </TableRow>
@@ -708,28 +867,7 @@ export default function AdminSettingsPage() {
                         className={selectedKey === setting.keyName ? "bg-accent/40 cursor-pointer" : "cursor-pointer"}
                         onClick={() => {
                           if (setting.keyName === "ai.model_priority") {
-                            const val = setting.valueJson;
-                            const dbModels = readPriorityModels(val);
-                            const merged: PriorityModelItem[] = [];
-                            const seen = new Set<string>();
-                            dbModels.forEach((m) => {
-                              if (m && m.provider && m.model) {
-                                const keyStr = `${m.provider.toUpperCase()}:${m.model}`;
-                                if (!seen.has(keyStr)) {
-                                  seen.add(keyStr);
-                                  merged.push({ provider: m.provider.toUpperCase(), model: m.model });
-                                }
-                              }
-                            });
-                            ALL_SUPPORTED_MODELS.forEach(m => {
-                              const keyStr = `${m.provider.toUpperCase()}:${m.model}`;
-                              if (!seen.has(keyStr)) {
-                                  seen.add(keyStr);
-                                  merged.push({ provider: m.provider.toUpperCase(), model: m.model });
-                              }
-                            });
-                            setModelPriorityState(merged);
-                            setIsPriorityModalOpen(true);
+                            openModelPriorityModal(setting);
                           } else {
                             if (selectedKey === setting.keyName) {
                               handleModeChange("list");
@@ -744,6 +882,26 @@ export default function AdminSettingsPage() {
                           {JSON.stringify(setting.valueJson)}
                         </TableCell>
                         <TableCell className="max-w-[200px] truncate">{setting.description || "-"}</TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="gap-1"
+                            data-testid={setting.keyName === "ai.model_priority" ? "edit-model-priority-btn" : `edit-setting-${setting.keyName}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (setting.keyName === "ai.model_priority") {
+                                openModelPriorityModal(setting);
+                              } else {
+                                setSelectedKey(setting.keyName);
+                              }
+                            }}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            <span>{t("admin.system_settings.edit_btn")}</span>
+                          </Button>
+                        </TableCell>
                       </TableRow>
                     ))
                   )}
@@ -808,61 +966,208 @@ export default function AdminSettingsPage() {
         )}
       </div>
 
-      <Dialog open={isPriorityModalOpen} onOpenChange={setIsPriorityModalOpen}>
+      <Dialog open={isPriorityModalOpen} onOpenChange={handlePriorityModalOpenChange}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <SlidersHorizontal className="h-5 w-5 text-primary" />
-              Thứ tự ưu tiên của Mô hình AI (Model Waterfall)
+              {t("admin.system_settings.model_priority.modal_title")}
             </DialogTitle>
             <DialogDescription>
-              Nhấn giữ và kéo thả các dòng mô hình để sắp xếp lại thứ tự ưu tiên (Rank #1 là cao nhất). Hệ thống sẽ thử gọi các mô hình theo thứ tự này từ trên xuống dưới.
+              {t("admin.system_settings.model_priority.modal_desc")}
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-2 my-4 max-h-[50vh] overflow-y-auto pr-1">
-            {modelPriorityState.map((item, index) => (
-              <div
-                key={`${item.provider}-${item.model}-${index}`}
-                draggable
-                onDragStart={(e) => handleDragStart(e, index)}
-                onDragOver={(e) => handleDragOver(e, index)}
-                onDragEnd={handleDragEnd}
-                className={`flex items-center justify-between p-3 rounded-lg border bg-card hover:bg-accent/15 cursor-grab active:cursor-grabbing transition-all select-none border-border/60 ${
-                  draggedIndex === index ? "opacity-40 border-primary bg-primary/5 shadow-md" : "shadow-sm"
-                }`}
+          {isCatalogLoading && (
+            <div className="rounded-md border border-border/60 bg-muted/40 p-3 text-xs text-muted-foreground">
+              {t("admin.system_settings.model_priority.catalog_loading")}
+            </div>
+          )}
+
+          {catalogError && (
+            <div
+              data-testid="model-catalog-error"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
+            >
+              <span>
+                {t("admin.system_settings.model_priority.catalog_error")} ({catalogError})
+              </span>
+              <Button type="button" size="sm" variant="outline" onClick={() => void loadModelCatalog()}>
+                {t("admin.system_settings.model_priority.retry_catalog")}
+              </Button>
+            </div>
+          )}
+
+          {modelCatalog && !isCatalogLoading && !catalogError && invalidPriorityCount > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+              <span>
+                {t("admin.system_settings.model_priority.invalid_warning", { count: invalidPriorityCount })}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="remove-invalid-models-btn"
+                onClick={handleRemoveInvalidModels}
+                disabled={isCatalogLoading || Boolean(catalogError) || !modelCatalog}
               >
-                <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <div className="flex flex-col items-center justify-center bg-muted h-10 w-10 rounded-md shrink-0 border">
-                    <span className="text-[10px] font-bold text-muted-foreground uppercase leading-none">Rank</span>
-                    <span className="text-sm font-bold text-foreground">#{index + 1}</span>
+                {t("admin.system_settings.model_priority.remove_invalid")}
+              </Button>
+            </div>
+          )}
+
+          {modelCatalog && !isCatalogLoading && !catalogError && availableVerifiedToAdd.length > 0 && (
+            <div className="flex items-center gap-2">
+              <Select value={modelToAdd} onValueChange={setModelToAdd}>
+                <SelectTrigger className="flex-1 text-xs" data-testid="add-verified-model-select">
+                  <SelectValue placeholder={t("admin.system_settings.model_priority.add_placeholder")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {availableVerifiedToAdd.map((entry) => {
+                    const value = `${entry.provider}:${entry.model}`;
+                    return (
+                      <SelectItem key={value} value={value}>
+                        {entry.provider}: {entry.model}
+                      </SelectItem>
+                    );
+                  })}
+                </SelectContent>
+              </Select>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={!modelToAdd}
+                onClick={handleAddVerifiedModel}
+                data-testid="add-verified-model-btn"
+              >
+                {t("admin.system_settings.model_priority.add_btn")}
+              </Button>
+            </div>
+          )}
+
+          <div className="space-y-2 my-2 max-h-[45vh] overflow-y-auto pr-1">
+            {classifiedPriorityModels.length === 0 ? (
+              <div className="rounded-lg border border-dashed p-4 text-xs text-muted-foreground space-y-2">
+                <p>{t("admin.system_settings.model_priority.empty_state")}</p>
+                {modelCatalog && modelCatalog.defaultChain.length > 0 && (
+                  <div>
+                    <p className="font-semibold text-foreground mb-1">
+                      {t("admin.system_settings.model_priority.default_chain_label")}
+                    </p>
+                    <p className="font-mono break-all">{modelCatalog.defaultChain.join(" → ")}</p>
                   </div>
-                  <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-secondary font-semibold text-secondary-foreground shrink-0 uppercase tracking-wider">
-                        {item.provider}
-                      </span>
-                      <span className="font-semibold text-sm text-foreground truncate block" title={item.model}>
-                        {item.model}
-                      </span>
+                )}
+              </div>
+            ) : (
+              classifiedPriorityModels.map(({ item, index, meta }) => (
+                <div
+                  key={`${item.provider}-${item.model}-${index}`}
+                  draggable
+                  onDragStart={(e) => handleDragStart(e, index)}
+                  onDragOver={(e) => handleDragOver(e, index)}
+                  onDragEnd={handleDragEnd}
+                  className={`flex items-center justify-between gap-2 p-3 rounded-lg border bg-card hover:bg-accent/15 cursor-grab active:cursor-grabbing transition-all select-none border-border/60 ${
+                    draggedIndex === index ? "opacity-40 border-primary bg-primary/5 shadow-md" : "shadow-sm"
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <GripVertical className="h-4 w-4 shrink-0 text-muted-foreground/60 hidden sm:block" />
+                    <div className="flex flex-col items-center justify-center bg-muted h-10 w-10 rounded-md shrink-0 border">
+                      <span className="text-[10px] font-bold text-muted-foreground uppercase leading-none">Rank</span>
+                      <span className="text-sm font-bold text-foreground">#{index + 1}</span>
+                    </div>
+                    <div className="flex flex-col gap-1 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] px-2 py-0.5 rounded bg-secondary font-semibold text-secondary-foreground shrink-0 uppercase tracking-wider">
+                          {item.provider}
+                        </span>
+                        <span className="font-semibold text-sm text-foreground truncate" title={item.model}>
+                          {item.model}
+                        </span>
+                        {modelCatalog && (
+                          <Badge variant={getStatusBadgeVariant(meta.status)} className="text-[10px]">
+                            {meta.status}
+                          </Badge>
+                        )}
+                        {modelCatalog && meta.status === "VERIFIED" && !meta.providerAvailable && (
+                          <Badge variant="outline" className="text-[10px] text-amber-700 border-amber-500/40">
+                            {t("admin.system_settings.model_priority.provider_unavailable")}
+                          </Badge>
+                        )}
+                      </div>
+                      {meta.reason && (
+                        <span className="text-[11px] text-muted-foreground">{meta.reason}</span>
+                      )}
                     </div>
                   </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7"
+                      disabled={index === 0}
+                      aria-label={t("admin.system_settings.model_priority.move_up")}
+                      data-testid={`move-up-model-${index}`}
+                      onClick={() => handleMoveModel(index, -1)}
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7"
+                      disabled={index === classifiedPriorityModels.length - 1}
+                      aria-label={t("admin.system_settings.model_priority.move_down")}
+                      data-testid={`move-down-model-${index}`}
+                      onClick={() => handleMoveModel(index, 1)}
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7 text-destructive hover:text-destructive"
+                      aria-label={t("admin.system_settings.model_priority.remove_item")}
+                      data-testid={`remove-model-${index}`}
+                      onClick={() => handleRemoveModel(index)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0 text-muted-foreground/50">
-                  <span className="text-[10px] font-mono select-none px-1.5 py-0.5 rounded border bg-muted mr-1 text-muted-foreground font-semibold">DRAG</span>
-                  <GripVertical className="h-4 w-4" />
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
 
-          <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setIsPriorityModalOpen(false)}>
-              Hủy bỏ
+          <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+            <Button
+              type="button"
+              variant="outline"
+              className="gap-1.5"
+              data-testid="reset-model-priority-btn"
+              onClick={() => void handleResetPriority()}
+              disabled={isMutating || isCatalogLoading || Boolean(catalogError) || !modelCatalog}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              {t("admin.system_settings.model_priority.reset_default")}
             </Button>
-            <Button onClick={handleSavePriority} disabled={isMutating}>
-              Lưu Cấu Hình
-            </Button>
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={() => handlePriorityModalOpenChange(false)}>
+                {t("admin.system_settings.model_priority.cancel")}
+              </Button>
+              <Button
+                type="button"
+                data-testid="save-model-priority-btn"
+                onClick={() => void handleSavePriority()}
+                disabled={isMutating || isCatalogLoading || Boolean(catalogError) || !modelCatalog || invalidPriorityCount > 0}
+              >
+                {t("admin.system_settings.model_priority.save")}
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>

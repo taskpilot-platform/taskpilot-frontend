@@ -72,6 +72,26 @@ export interface SystemSettingUpdateRequest {
   description?: string;
 }
 
+export interface AiModelCatalogEntry {
+  provider: string;
+  model: string;
+  tools: boolean;
+  eligibleForTools: boolean;
+  eligibleForText: boolean;
+  status: string;
+  reason: string | null;
+  providerAvailable: boolean;
+  verifiedBy: string | null;
+}
+
+export interface AiModelCatalogDto {
+  verifiedModels: AiModelCatalogEntry[];
+  blockedModels: AiModelCatalogEntry[];
+  retiredPatterns: string[];
+  supportedProviders: string[];
+  defaultChain: string[];
+}
+
 export type AdaptiveExclusionReason =
   | "NONE"
   | "NO_SNAPSHOT_OR_DECISION"
