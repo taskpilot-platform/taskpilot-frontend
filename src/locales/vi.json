@@ -228,7 +228,28 @@
       "search": "Tìm kiếm cấu hình...",
       "search_btn": "Tìm kiếm",
       "total": "Tổng cộng {{total}} cấu hình",
-      "json_invalid": "Dữ liệu JSON không hợp lệ"
+      "json_invalid": "Dữ liệu JSON không hợp lệ",
+      "edit_btn": "Chỉnh sửa",
+      "model_priority": {
+        "modal_title": "Thứ tự ưu tiên Mô hình AI (Model Waterfall)",
+        "modal_desc": "Danh mục được lấy trực tiếp từ máy chủ. Dùng nút Lên/Xuống hoặc kéo thả để sắp xếp (Rank #1 là cao nhất).",
+        "catalog_loading": "Đang tải danh mục mô hình từ máy chủ...",
+        "catalog_error": "Không thể tải danh mục mô hình từ máy chủ. Đã tạm khóa Lưu để tránh ghi đè dữ liệu sai.",
+        "retry_catalog": "Thử tải lại",
+        "invalid_warning": "Cấu hình hiện tại chứa {{count}} mục không còn hợp lệ theo chính sách máy chủ. Vui lòng gỡ trước khi lưu.",
+        "remove_invalid": "Gỡ các mục không hợp lệ",
+        "empty_state": "Chưa có thứ tự tùy chỉnh — hệ thống sẽ dùng chuỗi mặc định (Default Chain) từ máy chủ.",
+        "default_chain_label": "Chuỗi mặc định hiện tại:",
+        "add_placeholder": "Chọn mô hình đã xác minh để thêm...",
+        "add_btn": "Thêm mô hình",
+        "move_up": "Di chuyển lên",
+        "move_down": "Di chuyển xuống",
+        "remove_item": "Gỡ bỏ",
+        "provider_unavailable": "Thiếu API key / đang tắt",
+        "reset_default": "Đặt lại mặc định",
+        "cancel": "Hủy bỏ",
+        "save": "Lưu cấu hình"
+      }
     },
     "p2": {
       "suspend_btn": "Tam ngung tai khoan",

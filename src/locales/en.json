@@ -228,7 +228,28 @@
       "search": "Search configuration...",
       "search_btn": "Search",
       "total": "Total {{total}} configurations",
-      "json_invalid": "Invalid JSON format"
+      "json_invalid": "Invalid JSON format",
+      "edit_btn": "Edit",
+      "model_priority": {
+        "modal_title": "AI Model Priority (Model Waterfall)",
+        "modal_desc": "Catalog is loaded directly from the backend policy. Use Up/Down buttons or drag-and-drop to reorder (Rank #1 is highest).",
+        "catalog_loading": "Loading model catalog from backend...",
+        "catalog_error": "Failed to load backend model catalog. Saving is disabled to prevent overwriting valid settings.",
+        "retry_catalog": "Retry",
+        "invalid_warning": "Current configuration contains {{count}} invalid entries under backend policy. Remove them before saving.",
+        "remove_invalid": "Remove invalid",
+        "empty_state": "No custom priority saved — backend default chain will be used.",
+        "default_chain_label": "Current default chain:",
+        "add_placeholder": "Select a verified model to add...",
+        "add_btn": "Add model",
+        "move_up": "Move up",
+        "move_down": "Move down",
+        "remove_item": "Remove",
+        "provider_unavailable": "Missing API key / disabled",
+        "reset_default": "Reset to default",
+        "cancel": "Cancel",
+        "save": "Save Configuration"
+      }
     },
     "p2": {
       "suspend_btn": "Suspend Account",

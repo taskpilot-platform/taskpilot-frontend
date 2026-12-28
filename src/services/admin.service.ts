@@ -10,6 +10,7 @@ import type {
   AdminUpdateUserRequest,
   AdminSkillResponse,
   AdminSkillRequest,
+  AiModelCatalogDto,
   ApproveAdaptiveProposalRequest,
   EvaluateAdaptiveProposalRequest,
   GenerateAdaptiveProposalRequest,
@@ -84,6 +85,8 @@ export const adminSettingsService = {
     ),
   updateSetting: (payload: SystemSettingUpdateRequest) =>
     api.put<SystemSettingResponse>("/v1/admin/settings", payload),
+  getModelCatalog: () =>
+    api.get<AiModelCatalogDto>("/v1/admin/ai/models"),
 };
 
 export const adminAdaptiveService = {

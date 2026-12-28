@@ -46,8 +46,23 @@ const CommentsPage = lazy(() => import("@/pages/CommentsPage"));
 const GlobalChatPage = lazy(() => import("@/pages/GlobalChatPage"));
 const GlobalMeetingsPage = lazy(() => import("@/pages/GlobalMeetingsPage"));
 const GlobalCalendarPage = lazy(() => import("@/pages/GlobalCalendarPage"));
-const DemoRecommendationCardPage = lazy(() => import("@/pages/DemoRecommendationCardPage"));
 const LandingPage = lazy(() => import("@/pages/LandingPage"));
+
+const devRoutes = import.meta.env.DEV
+  ? [
+      {
+        path: "/demo-recommendation",
+        element: withSuspense(
+          (() => {
+            const DemoRecommendationCardPage = lazy(
+              () => import("@/pages/DemoRecommendationCardPage"),
+            );
+            return <DemoRecommendationCardPage />;
+          })(),
+        ),
+      },
+    ]
+  : [];
 
 function withSuspense(page: ReactElement) {
   return <Suspense fallback={<RouteFallback />}>{page}</Suspense>;
@@ -196,10 +211,7 @@ export const router = createBrowserRouter([
         path: "/copilot",
         element: withSuspense(<AiChatPage />),
       },
-      {
-        path: "/demo-recommendation",
-        element: withSuspense(<DemoRecommendationCardPage />),
-      },
+      ...devRoutes,
 
       // Admin
       {
