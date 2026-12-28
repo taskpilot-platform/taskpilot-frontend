@@ -240,4 +240,118 @@ describe("ModelCatalogContract & AdminSettingsPage", () => {
     expect(await within(dialog).findByTestId("model-catalog-error")).toBeInTheDocument();
     expect(within(dialog).getByTestId("save-model-priority-btn")).toBeDisabled();
   });
+
+  it("ignores late failure from a superseded catalog request (Case A1)", async () => {
+    let rejectA!: (err: Error) => void;
+    let resolveB!: (value: { status: number; message: string; data: AiModelCatalogDto; timestamp: string }) => void;
+
+    const reqA = new Promise<{ status: number; message: string; data: AiModelCatalogDto; timestamp: string }>((_, rej) => {
+      rejectA = rej;
+    });
+    const reqB = new Promise<{ status: number; message: string; data: AiModelCatalogDto; timestamp: string }>((res) => {
+      resolveB = res;
+    });
+
+    const cleanSetting: SystemSettingResponse = {
+      keyName: "ai.model_priority",
+      valueJson: { models: [{ provider: "GROQ", model: "openai/gpt-oss-120b" }] },
+      description: "clean",
+    };
+
+    vi.spyOn(adminSettingsService, "getAllSettings").mockResolvedValue({
+      status: 200,
+      message: "OK",
+      data: [cleanSetting],
+      timestamp: "2026-12-28T00:00:00Z",
+    });
+    const catalogSpy = vi.spyOn(adminSettingsService, "getModelCatalog")
+      .mockReturnValueOnce(reqA)
+      .mockReturnValueOnce(reqB);
+
+    render(<AdminSettingsPage />);
+    // Open 1 -> starts A
+    fireEvent.click(await screen.findByTestId("edit-model-priority-btn"));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" }));
+    // Open 2 -> starts B
+    fireEvent.click(screen.getByTestId("edit-model-priority-btn"));
+    expect(catalogSpy).toHaveBeenCalledTimes(2);
+
+    // B succeeds first
+    resolveB({ status: 200, message: "OK", data: BACKEND_CATALOG, timestamp: "2026-12-28T00:00:01Z" });
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByTestId("save-model-priority-btn")).toBeEnabled());
+
+    // A fails late -> must NOT overwrite B or show error or disable Save
+    rejectA(new Error("Request A timed out"));
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(within(dialog).queryByTestId("model-catalog-error")).not.toBeInTheDocument();
+    expect(within(dialog).getByTestId("save-model-priority-btn")).toBeEnabled();
+  });
+
+  it("ignores late success from a superseded catalog request and blocks stale remove-invalid during refresh (Case A2 & B)", async () => {
+    const staleCatalogA: AiModelCatalogDto = {
+      ...BACKEND_CATALOG,
+      verifiedModels: [BACKEND_CATALOG.verifiedModels[0]], // only gpt-oss-120b; gemini-3.5-flash appears UNVERIFIED
+    };
+    const freshCatalogB: AiModelCatalogDto = BACKEND_CATALOG; // both verified
+
+    let resolveFirstB!: (value: { status: number; message: string; data: AiModelCatalogDto; timestamp: string }) => void;
+    let resolveLateA!: (value: { status: number; message: string; data: AiModelCatalogDto; timestamp: string }) => void;
+    let resolveFreshB!: (value: { status: number; message: string; data: AiModelCatalogDto; timestamp: string }) => void;
+
+    const settingWithGemini: SystemSettingResponse = {
+      keyName: "ai.model_priority",
+      valueJson: {
+        models: [
+          { provider: "GROQ", model: "openai/gpt-oss-120b" },
+          { provider: "GEMINI", model: "gemini-3.5-flash" },
+        ],
+      },
+      description: "both",
+    };
+
+    vi.spyOn(adminSettingsService, "getAllSettings").mockResolvedValue({
+      status: 200,
+      message: "OK",
+      data: [settingWithGemini],
+      timestamp: "2026-12-28T00:00:00Z",
+    });
+    vi.spyOn(adminSettingsService, "getModelCatalog")
+      .mockResolvedValueOnce({ status: 200, message: "OK", data: staleCatalogA, timestamp: "2026-12-28T00:00:00Z" })
+      .mockImplementationOnce(() => new Promise((res) => { resolveFirstB = res; }))
+      .mockImplementationOnce(() => new Promise((res) => { resolveLateA = res; }))
+      .mockImplementationOnce(() => new Promise((res) => { resolveFreshB = res; }));
+
+    render(<AdminSettingsPage />);
+    // Open 1: resolves staleCatalogA immediately (gemini-3.5-flash looks UNVERIFIED)
+    fireEvent.click(await screen.findByTestId("edit-model-priority-btn"));
+    const dialog1 = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog1).getByTestId("remove-invalid-models-btn")).toBeInTheDocument());
+    fireEvent.click(within(dialog1).getByRole("button", { name: "Close" }));
+
+    // Open 2 (Case B): fresh fetch is pending -> stale catalog MUST NOT expose remove-invalid
+    fireEvent.click(screen.getByTestId("edit-model-priority-btn"));
+    const dialog2 = await screen.findByRole("dialog");
+    expect(within(dialog2).queryByTestId("remove-invalid-models-btn")).not.toBeInTheDocument();
+    expect(within(dialog2).getByTestId("save-model-priority-btn")).toBeDisabled();
+    resolveFirstB({ status: 200, message: "OK", data: freshCatalogB, timestamp: "2026-12-28T00:00:01Z" });
+    await waitFor(() => expect(within(dialog2).getByTestId("save-model-priority-btn")).toBeEnabled());
+    fireEvent.click(within(dialog2).getByRole("button", { name: "Close" }));
+
+    // Open 3 (lateA pending) -> close -> Open 4 (freshB resolves first) -> lateA resolves last
+    fireEvent.click(screen.getByTestId("edit-model-priority-btn"));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByTestId("edit-model-priority-btn"));
+    const dialog4 = await screen.findByRole("dialog");
+    resolveFreshB({ status: 200, message: "OK", data: freshCatalogB, timestamp: "2026-12-28T00:00:02Z" });
+    await waitFor(() => expect(within(dialog4).getByTestId("save-model-priority-btn")).toBeEnabled());
+
+    resolveLateA({ status: 200, message: "OK", data: staleCatalogA, timestamp: "2026-12-28T00:00:03Z" });
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Must keep freshCatalogB (both models VERIFIED, Save enabled, no remove-invalid button).
+    expect(within(dialog4).queryByTestId("remove-invalid-models-btn")).not.toBeInTheDocument();
+    expect(within(dialog4).getByTestId("save-model-priority-btn")).toBeEnabled();
+  });
 });

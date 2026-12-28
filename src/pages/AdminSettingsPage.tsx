@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -179,24 +179,52 @@ export default function AdminSettingsPage() {
   const [modelToAdd, setModelToAdd] = useState<string>("");
   const [isPriorityModalOpen, setIsPriorityModalOpen] = useState(false);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const catalogRequestIdRef = useRef(0);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      catalogRequestIdRef.current += 1;
+    };
+  }, []);
 
   const loadModelCatalog = async () => {
+    const requestId = ++catalogRequestIdRef.current;
     setIsCatalogLoading(true);
     setCatalogError(null);
+    setModelCatalog(null);
     try {
       const response = await adminSettingsService.getModelCatalog();
+      if (!isMountedRef.current || requestId !== catalogRequestIdRef.current) return;
       setModelCatalog(response.data);
     } catch (error) {
+      if (!isMountedRef.current || requestId !== catalogRequestIdRef.current) return;
       setModelCatalog(null);
       setCatalogError(getApiErrorMessage(error));
     } finally {
-      setIsCatalogLoading(false);
+      if (isMountedRef.current && requestId === catalogRequestIdRef.current) {
+        setIsCatalogLoading(false);
+      }
     }
+  };
+
+  const handlePriorityModalOpenChange = (open: boolean) => {
+    if (!open) {
+      catalogRequestIdRef.current += 1;
+      setIsCatalogLoading(false);
+      setCatalogError(null);
+      setModelCatalog(null);
+    }
+    setIsPriorityModalOpen(open);
   };
 
   const openModelPriorityModal = (setting: SystemSettingResponse) => {
     setModelPriorityState(readPriorityModels(setting.valueJson));
     setModelToAdd("");
+    setModelCatalog(null);
+    setCatalogError(null);
     setIsPriorityModalOpen(true);
     void loadModelCatalog();
   };
@@ -517,7 +545,7 @@ export default function AdminSettingsPage() {
   };
 
   const handleRemoveInvalidModels = () => {
-    if (!modelCatalog) return;
+    if (!modelCatalog || isCatalogLoading || catalogError) return;
     setModelPriorityState((prev) =>
       prev.filter((item, idx) => classifyModelEntry(item, idx, prev, modelCatalog).status === "VERIFIED"),
     );
@@ -548,7 +576,7 @@ export default function AdminSettingsPage() {
         prev.map((s) => (s.keyName === "ai.model_priority" ? { ...s, valueJson: { models: nextModels } } : s)),
       );
       toast.success(t("projects.update_success"));
-      setIsPriorityModalOpen(false);
+      handlePriorityModalOpenChange(false);
       await loadSettingsList(keyword, true);
     } catch (error) {
       toast.error(getApiErrorMessage(error));
@@ -938,7 +966,7 @@ export default function AdminSettingsPage() {
         )}
       </div>
 
-      <Dialog open={isPriorityModalOpen} onOpenChange={setIsPriorityModalOpen}>
+      <Dialog open={isPriorityModalOpen} onOpenChange={handlePriorityModalOpenChange}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -970,7 +998,7 @@ export default function AdminSettingsPage() {
             </div>
           )}
 
-          {modelCatalog && invalidPriorityCount > 0 && (
+          {modelCatalog && !isCatalogLoading && !catalogError && invalidPriorityCount > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
               <span>
                 {t("admin.system_settings.model_priority.invalid_warning", { count: invalidPriorityCount })}
@@ -981,13 +1009,14 @@ export default function AdminSettingsPage() {
                 variant="outline"
                 data-testid="remove-invalid-models-btn"
                 onClick={handleRemoveInvalidModels}
+                disabled={isCatalogLoading || Boolean(catalogError) || !modelCatalog}
               >
                 {t("admin.system_settings.model_priority.remove_invalid")}
               </Button>
             </div>
           )}
 
-          {modelCatalog && availableVerifiedToAdd.length > 0 && (
+          {modelCatalog && !isCatalogLoading && !catalogError && availableVerifiedToAdd.length > 0 && (
             <div className="flex items-center gap-2">
               <Select value={modelToAdd} onValueChange={setModelToAdd}>
                 <SelectTrigger className="flex-1 text-xs" data-testid="add-verified-model-select">
@@ -1127,7 +1156,7 @@ export default function AdminSettingsPage() {
               {t("admin.system_settings.model_priority.reset_default")}
             </Button>
             <div className="flex gap-2">
-              <Button type="button" variant="outline" onClick={() => setIsPriorityModalOpen(false)}>
+              <Button type="button" variant="outline" onClick={() => handlePriorityModalOpenChange(false)}>
                 {t("admin.system_settings.model_priority.cancel")}
               </Button>
               <Button
