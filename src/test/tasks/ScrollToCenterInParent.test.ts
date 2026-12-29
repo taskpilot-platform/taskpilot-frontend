@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { buttonVariants } from "@/components/ui/buttonVariants";
 import { scrollToCenterInParent } from "@/lib/scroll";
 
 function makeScroller(overflowY: string, scrollHeight: number, clientHeight: number) {
@@ -48,5 +51,26 @@ describe("scrollToCenterInParent", () => {
     scrollToCenterInParent(target);
 
     expect(wrapper.scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe("single-scroll layout containing-block invariants", () => {
+  const srcRoot = resolve(__dirname, "../..");
+
+  it("anchors sr-only spans inside Button via relative positioning", () => {
+    expect(buttonVariants()).toContain("relative");
+  });
+
+  it("keeps MainLayout shell and main element positioned as containing blocks", () => {
+    const mainLayout = readFileSync(resolve(srcRoot, "layouts/MainLayout.tsx"), "utf8");
+    expect(mainLayout).toMatch(/className="relative flex h-screen overflow-hidden bg-background text-foreground"/);
+    expect(mainLayout).toMatch(/<main\s+ref=\{mainRef\}\s+className="relative flex-1 min-h-0 flex flex-col overflow-y-auto pt-14 md:pt-0"/);
+  });
+
+  it("prevents redundant page-level overflow-y-auto nesting on TaskDetailPage and ProjectSettingsPage", () => {
+    const taskDetail = readFileSync(resolve(srcRoot, "pages/TaskDetailPage.tsx"), "utf8");
+    const projectSettings = readFileSync(resolve(srcRoot, "pages/ProjectSettingsPage.tsx"), "utf8");
+    expect(taskDetail).not.toContain("overflow-y-auto");
+    expect(projectSettings).not.toContain("overflow-y-auto");
   });
 });

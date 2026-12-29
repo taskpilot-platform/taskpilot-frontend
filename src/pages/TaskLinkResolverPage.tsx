@@ -45,7 +45,7 @@ export default function TaskLinkResolverPage() {
   }, [commentId, navigate, taskId]);
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-8 text-center">
+    <div className="flex min-h-full flex-col items-center justify-center gap-4 p-8 text-center">
       <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       <div>
         <h1 className="text-xl font-semibold">Opening task...</h1>

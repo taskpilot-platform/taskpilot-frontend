@@ -205,7 +205,7 @@ export default function TaskDetailPage() {
 
   if (isLoading) {
     return (
-      <div className="flex-1 bg-card overflow-y-auto animate-pulse">
+      <div className="relative min-h-full w-full bg-card animate-pulse">
         <div className="max-w-5xl mx-auto p-6 md:p-8 space-y-6">
           <div className="h-8 w-32 bg-muted rounded" />
           <div className="flex items-center justify-between pb-4 border-b border-border/40">
@@ -244,7 +244,7 @@ export default function TaskDetailPage() {
   const isManager = myMemberInfo?.role === "MANAGER";
 
   return (
-    <div className="flex-1 min-h-0 bg-card overflow-y-auto">
+    <div className="relative min-h-full w-full bg-card">
       <div className="max-w-5xl mx-auto p-6 md:p-8">
         <Button variant="ghost" className="mb-4 pl-0 text-muted-foreground hover:text-foreground" onClick={() => navigate(`/projects/${currentProjectId}/board`)}>
           <ArrowLeft className="h-4 w-4 mr-2" />

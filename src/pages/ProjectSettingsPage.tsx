@@ -340,7 +340,7 @@ export default function ProjectSettingsPage() {
 
   if (isLoading) {
     return (
-      <div className="flex-1 overflow-y-auto bg-muted/5">
+      <div className="relative min-h-full w-full bg-muted/5">
         <div className="max-w-4xl mx-auto p-6 md:p-8 space-y-8 animate-pulse">
           <div className="flex items-center gap-4">
             <div className="w-9 h-9 rounded-md bg-muted" />
@@ -367,7 +367,7 @@ export default function ProjectSettingsPage() {
   const isArchived = project?.status === "ARCHIVED";
 
   return (
-    <div className="flex-1 overflow-y-auto bg-muted/5">
+    <div className="relative min-h-full w-full bg-muted/5">
       <div className="max-w-4xl mx-auto p-6 md:p-8 space-y-8">
         <div className="flex items-center gap-4">
           <Button variant="ghost" size="icon" onClick={() => navigate(`/projects/${currentProjectId}/overview`)}>

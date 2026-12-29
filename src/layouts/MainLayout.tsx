@@ -388,8 +388,16 @@ export default function MainLayout() {
     }
   };
 
+  const mainRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (mainRef.current) {
+      mainRef.current.scrollTop = 0;
+    }
+  }, [location.pathname]);
+
   return (
-    <div className="flex h-screen overflow-hidden bg-background text-foreground">
+    <div className="relative flex h-screen overflow-hidden bg-background text-foreground">
       {/* Mobile Header */}
       <div className="fixed inset-x-0 top-0 z-50 flex h-14 items-center justify-between border-b bg-card px-4 md:hidden">
         <Sheet open={isMobileNavOpen} onOpenChange={setIsMobileNavOpen}>
@@ -592,7 +600,7 @@ export default function MainLayout() {
           userRole={userRole}
         />
 
-        <nav className="space-y-2 w-full">
+        <nav className="min-h-0 flex-1 overflow-y-auto space-y-2 w-full">
           {isCollapsed && (
             <Button variant="ghost" size="icon" onClick={toggleLanguage} title={t("layout.change_lang", { defaultValue: "Change Language" })} className="mb-4 w-full flex justify-center">
               <img 
@@ -823,7 +831,7 @@ export default function MainLayout() {
         </div>
       </aside>
 
-      <main className="flex-1 min-h-0 flex flex-col overflow-y-auto pt-14 md:pt-0">
+      <main ref={mainRef} className="relative flex-1 min-h-0 flex flex-col overflow-y-auto pt-14 md:pt-0">
         <Outlet />
       </main>
     </div>
