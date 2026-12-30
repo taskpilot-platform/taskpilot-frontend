@@ -43,6 +43,8 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
   const [inputValue, setInputValue] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [sendingStatus, setSendingStatus] = useState<string | null>(null);
+  const [pendingSendText, setPendingSendText] = useState<string | null>(null);
+  const [activeMessageId, setActiveMessageId] = useState<number | null>(null);
   const [replyingTo, setReplyingTo] = useState<TeamChatMessageDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -130,9 +132,8 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
 
         if (items.length > 0 && (!silent || hasNewLastMessage)) {
           const last = items[items.length - 1];
-          if (silent && hasNewLastMessage) {
-            onRoomActivityRef.current?.(targetRoomId, last.content, last.createdAt);
-          }
+          const preview = last.senderName ? `${last.senderName}: ${last.content}` : last.content;
+          onRoomActivityRef.current?.(targetRoomId, preview, last.createdAt);
           void teamChatService.markRead(targetRoomId, last.id).catch(() => undefined);
           setTimeout(() => scrollToBottom(silent ? "smooth" : "auto"), 50);
         }
@@ -164,6 +165,8 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
     setIsConnected(false);
     setIsSending(false);
     setSendingStatus(null);
+    setPendingSendText(null);
+    setActiveMessageId(null);
     void fetchHistory(false);
     const waiters = stompWaitersRef.current;
     return () => {
@@ -213,7 +216,10 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
           if (waiter) {
             waiter(true);
           }
-          onRoomActivityRef.current?.(targetRoomId, incoming.content, incoming.createdAt);
+          const preview = incoming.senderName
+            ? `${incoming.senderName}: ${incoming.content}`
+            : incoming.content;
+          onRoomActivityRef.current?.(targetRoomId, preview, incoming.createdAt);
           void teamChatService.markRead(targetRoomId, incoming.id).catch(() => undefined);
           setTimeout(() => scrollToBottom("smooth"), 50);
         }
@@ -294,7 +300,8 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
     const replyToId = replyingTo?.id ?? null;
 
     setIsSending(true);
-    setSendingStatus(t("chat.sending_sync", { defaultValue: "Đang gửi & xác nhận đồng bộ..." }));
+    setPendingSendText(content);
+    setSendingStatus(t("chat.sending_sync", { defaultValue: "Đang gửi..." }));
     setError(null);
     setTimeout(() => scrollToBottom("smooth"), 30);
 
@@ -347,7 +354,8 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
         });
       }
 
-      onRoomActivityRef.current?.(targetRoomId, sent.content, sent.createdAt);
+      const preview = sent.senderName ? `${sent.senderName}: ${sent.content}` : sent.content;
+      onRoomActivityRef.current?.(targetRoomId, preview, sent.createdAt);
       setInputValue("");
       setReplyingTo(null);
       setTimeout(() => scrollToBottom("smooth"), 50);
@@ -359,6 +367,7 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
       if (activeRoomIdRef.current === targetRoomId && roomEpochRef.current === targetEpoch) {
         setIsSending(false);
         setSendingStatus(null);
+        setPendingSendText(null);
       }
     }
   };
@@ -471,17 +480,24 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
                   </AvatarFallback>
                 </Avatar>
 
-                <div className={`max-w-[78%] sm:max-w-[68%] space-y-1 flex flex-col ${isMe ? "items-end" : "items-start"}`}>
+                <div className={`max-w-[85%] sm:max-w-[72%] min-w-0 space-y-1 flex flex-col ${isMe ? "items-end" : "items-start"}`}>
                   <div className="flex items-center gap-1.5 text-xs text-muted-foreground px-1">
                     <span className="font-medium text-foreground">{msg.senderName}</span>
                     <span>•</span>
                     <time>{new Date(msg.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
                   </div>
 
-                  {/* Bubble + Hover Toolbar */}
-                  <div className={`flex items-center gap-1.5 ${isMe ? "flex-row-reverse" : "flex-row"}`}>
+                  {/* Bubble + Floating Hover/Tap Action Toolbar (never squishes mobile bubble width) */}
+                  <div className="relative max-w-full">
                     <div
+                      onClick={() => {
+                        if (!msg.isDeleted) {
+                          setActiveMessageId((prev) => (prev === msg.id ? null : msg.id));
+                        }
+                      }}
                       className={`p-3 rounded-xl text-sm leading-relaxed shadow-sm text-left space-y-1.5 ${
+                        !msg.isDeleted ? "cursor-pointer sm:cursor-default" : ""
+                      } ${
                         msg.isDeleted
                           ? "bg-muted/40 text-muted-foreground italic border border-dashed border-border"
                           : isMe
@@ -493,11 +509,12 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
                       {msg.replyTo && !msg.isDeleted && (
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={(e) => {
+                            e.stopPropagation();
                             messageRefs.current
                               .get(msg.replyTo!.id)
-                              ?.scrollIntoView?.({ behavior: "smooth", block: "center" })
-                          }
+                              ?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+                          }}
                           className={`w-full text-left rounded-lg px-2.5 py-1.5 text-xs border-l-2 space-y-0.5 block transition-opacity hover:opacity-90 ${
                             isMe
                               ? "bg-black/15 border-primary-foreground/70 text-primary-foreground/90"
@@ -516,14 +533,26 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
                       <p className="whitespace-pre-wrap break-words">{msg.content}</p>
                     </div>
 
-                    {/* Hover Actions: Quick Reactions + Reply + Recall */}
+                    {/* Floating Actions: Quick Reactions + Reply + Recall (hover on desktop, tap bubble on mobile) */}
                     {!msg.isDeleted && (
-                      <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 rounded-full border border-border/70 bg-card px-1.5 py-0.5 shadow-sm shrink-0">
+                      <div
+                        className={`absolute -top-9 z-20 ${
+                          isMe ? "right-0" : "left-0"
+                        } flex items-center gap-0.5 rounded-full border border-border/70 bg-card px-1.5 py-0.5 shadow-md transition-opacity ${
+                          activeMessageId === msg.id
+                            ? "opacity-100 pointer-events-auto"
+                            : "opacity-0 pointer-events-none sm:group-hover:opacity-100 sm:group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto"
+                        }`}
+                      >
                         {QUICK_REACTION_EMOJIS.slice(0, 4).map((emoji) => (
                           <button
                             key={emoji}
                             type="button"
-                            onClick={() => void handleToggleReaction(msg.id, emoji)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveMessageId(null);
+                              void handleToggleReaction(msg.id, emoji);
+                            }}
                             className="h-6 w-6 rounded-full hover:bg-accent flex items-center justify-center text-xs transition-transform hover:scale-115"
                             title={`Thả ${emoji}`}
                             data-testid={`quick-react-${msg.id}-${emoji}`}
@@ -532,14 +561,19 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
                           </button>
                         ))}
                         <EmojiPickerPopover
-                          onSelect={(emoji) => void handleToggleReaction(msg.id, emoji)}
+                          onSelect={(emoji) => {
+                            setActiveMessageId(null);
+                            void handleToggleReaction(msg.id, emoji);
+                          }}
                           align={isMe ? "end" : "start"}
                           side="top"
                           testId={`msg-react-more-${msg.id}`}
                         />
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveMessageId(null);
                             setReplyingTo(msg);
                             inputRef.current?.focus();
                           }}
@@ -552,7 +586,11 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
                         {isMe && (
                           <button
                             type="button"
-                            onClick={() => void handleRecallMessage(msg.id)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveMessageId(null);
+                              void handleRecallMessage(msg.id);
+                            }}
                             className="h-6 w-6 rounded-full hover:bg-destructive/15 flex items-center justify-center text-muted-foreground hover:text-destructive"
                             title="Thu hồi tin nhắn"
                             data-testid={`delete-msg-btn-${msg.id}`}
@@ -595,9 +633,12 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
         )}
         {isSending && sendingStatus && (
           <div className="flex justify-end" data-testid="team-msg-sending-indicator">
-            <div className="inline-flex items-center gap-2 rounded-xl rounded-tr-xs border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-primary shadow-xs">
-              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-              <span>{sendingStatus}</span>
+            <div className="max-w-[85%] sm:max-w-[72%] rounded-xl rounded-tr-xs bg-primary/75 text-primary-foreground px-3 py-2.5 text-sm leading-relaxed shadow-xs space-y-1">
+              {pendingSendText && <p className="whitespace-pre-wrap break-words">{pendingSendText}</p>}
+              <div className="flex items-center justify-end gap-1.5 text-[11px] text-primary-foreground/80">
+                <Loader2 className="h-3 w-3 animate-spin shrink-0" />
+                <span>{sendingStatus}</span>
+              </div>
             </div>
           </div>
         )}
