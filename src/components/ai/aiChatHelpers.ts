@@ -205,13 +205,21 @@ export function mutationFromConfirmation(confirmation: PendingActionConfirmation
   };
 }
 
+/** Request IDs and expected versions differ between attempts at the same change. */
+const ATTEMPT_DETAIL = /^(requestId|expected\w*Version)$/;
+
+function withSortedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withSortedKeys);
+  const record = getRecord(value);
+  if (!record) return value;
+  return Object.fromEntries(Object.keys(record).sort().map((key) => [key, withSortedKeys(record[key])]));
+}
+
+/** Two proposals are the same when tool and arguments match. Same rule as ConfirmationBlockParser in the backend. */
 export function confirmationDedupeKey(confirmation: PendingActionConfirmation) {
-  const mutation = mutationFromConfirmation(confirmation);
-  return [
-    mutation.toolName || confirmation.toolName || "pendingAction",
-    mutation.taskId ? `task:${mutation.taskId}` : "",
-    mutation.projectId ? `project:${mutation.projectId}` : "",
-  ].filter(Boolean).join("|") || confirmation.actionId;
+  const change = Object.entries(getRecord(confirmation.arguments) ?? {}).filter(([name]) => !ATTEMPT_DETAIL.test(name));
+  if (change.length === 0) return confirmation.actionId;
+  return `${confirmation.toolName}|${JSON.stringify(withSortedKeys(Object.fromEntries(change)))}`;
 }
 
 export function dedupeConfirmations(confirmations: PendingActionConfirmation[]) {
@@ -751,16 +759,16 @@ export function mergeMissingConfirmationMessage(
   if (!confirmations || confirmations.length === 0) {
     return messages;
   }
-  const existingKeys = new Set<string>();
+  const existingActionIds = new Set<string>();
   for (const msg of messages) {
     if (msg.sender !== "ASSISTANT" || !msg.content) continue;
     for (const spec of extractConfirmationSpecs(msg.content)) {
-      existingKeys.add(confirmationDedupeKey(spec));
+      existingActionIds.add(spec.actionId);
     }
   }
 
   const missing = dedupeConfirmations(confirmations).filter(
-    (conf) => !existingKeys.has(confirmationDedupeKey(conf)),
+    (conf) => !existingActionIds.has(conf.actionId),
   );
   if (missing.length === 0) {
     return messages;
