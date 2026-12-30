@@ -26,6 +26,7 @@ import { profileService } from "@/services/profile.service";
 import { getApiErrorMessage } from "@/lib/http";
 import { saveBlob } from "@/lib/download";
 import { authStorage } from "@/lib/storage";
+import { compressImageForUpload } from "@/lib/image-compress";
 import type { RealtimeAccessLossReason } from "@/lib/realtime-access";
 import type { ProjectChatMessage } from "@/types/collab";
 
@@ -581,9 +582,10 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
     try {
       let uploadedFileId: number | undefined;
       if (pendingFile) {
+        const fileToUpload = await compressImageForUpload(pendingFile);
         const uploadRes = await projectFilesService.uploadFile(
           targetProjectId,
-          pendingFile,
+          fileToUpload,
           "Chat attachment"
         );
         if (
@@ -781,16 +783,16 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
                   </div>
 
                   {/* Bubble */}
-                  <div className={`max-w-[75%] sm:max-w-[65%] space-y-1 flex flex-col ${isMe ? "items-end text-right" : "items-start text-left"}`}>
+                  <div className={`max-w-[85%] sm:max-w-[70%] min-w-0 space-y-1 flex flex-col ${isMe ? "items-end text-right" : "items-start text-left"}`}>
                     <div className="flex items-center gap-1.5 text-xs text-muted-foreground px-1">
                       <span className="font-medium text-foreground">{msg.senderName}</span>
                       <span>•</span>
                       <time>{new Date(msg.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
                     </div>
 
-                    <div className={`flex items-center gap-1.5 ${isMe ? "flex-row-reverse" : "flex-row"}`}>
+                    <div className="relative max-w-full">
                       <div
-                        className={`p-3 rounded-xl text-sm leading-relaxed shadow-sm inline-block text-left ${
+                        className={`p-3 rounded-xl text-sm leading-relaxed shadow-sm inline-block text-left max-w-full ${
                           isMe
                             ? "bg-primary text-primary-foreground rounded-tr-xs"
                             : "bg-muted/60 text-foreground border border-border/40 rounded-tl-xs"
@@ -858,7 +860,9 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
                             setReplyingTo(msg);
                             textInputRef.current?.focus();
                           }}
-                          className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity h-7 w-7 rounded-full border border-border/70 bg-card hover:bg-accent flex items-center justify-center text-muted-foreground hover:text-foreground shrink-0"
+                          className={`absolute -top-3 ${
+                            isMe ? "-left-3" : "-right-3"
+                          } opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity h-7 w-7 rounded-full border border-border/70 bg-card hover:bg-accent flex items-center justify-center text-muted-foreground hover:text-foreground shadow-sm`}
                           title="Trả lời trích dẫn"
                           data-testid={`project-reply-btn-${msg.id}`}
                         >
@@ -873,12 +877,24 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
           )}
           {isSending && sendingStatus && (
             <div className="flex justify-end" data-testid="project-msg-sending-indicator">
-              <div className="inline-flex items-center gap-2 rounded-xl rounded-tr-xs border border-primary/30 bg-primary/10 px-3 py-2 text-xs text-primary shadow-xs">
-                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                <span>
-                  {sendingStatus}
-                  {pendingFile ? ` (${pendingFile.name})` : ""}
-                </span>
+              <div className="max-w-[85%] sm:max-w-[70%] rounded-xl rounded-tr-xs bg-primary/75 text-primary-foreground p-3 text-sm leading-relaxed shadow-xs space-y-2">
+                {inputValue.trim() && (
+                  <p className="whitespace-pre-wrap break-words">{inputValue.trim()}</p>
+                )}
+                {pendingFilePreviewUrl && (
+                  <img
+                    src={pendingFilePreviewUrl}
+                    alt={pendingFile?.name || "Uploading image"}
+                    className="max-h-48 max-w-full rounded-lg object-contain opacity-85 border border-primary-foreground/20"
+                  />
+                )}
+                <div className="flex items-center justify-end gap-1.5 text-[11px] text-primary-foreground/85">
+                  <Loader2 className="h-3 w-3 animate-spin shrink-0" />
+                  <span className="truncate">
+                    {sendingStatus}
+                    {pendingFile && !pendingFilePreviewUrl ? ` (${pendingFile.name})` : ""}
+                  </span>
+                </div>
               </div>
             </div>
           )}
