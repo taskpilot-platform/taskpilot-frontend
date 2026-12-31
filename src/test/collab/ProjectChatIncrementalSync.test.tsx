@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 
 import { ProjectChatTab } from "@/components/chat/ProjectChatTab";
 import { projectChatService } from "@/services/project-chat.service";
+import { meetingService } from "@/services/meeting.service";
 import { useAuthStore } from "@/stores/auth.store";
 import type { ProjectChatMessage } from "@/types/collab";
 
@@ -37,6 +38,7 @@ describe("ProjectChatTab incremental sync", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     useAuthStore.setState({ accessToken: "tok" });
+    vi.spyOn(meetingService, "getMeetings").mockResolvedValue([]);
     vi.spyOn(projectChatService, "createStompClient").mockReturnValue({
       activate: vi.fn(),
       deactivate: vi.fn().mockResolvedValue(undefined),
