@@ -1310,6 +1310,13 @@ export const ProjectChatTab: React.FC<ProjectChatTabProps> = ({
               onSelectFile={setPendingFile}
               onInsertEmoji={handleInsertEmoji}
               sendAriaLabel={t("chat.send", { defaultValue: "Gửi" })}
+              mentionCandidates={Array.from(
+                new Map(
+                  messages
+                    .filter((m) => m.senderId && m.senderId !== currentUserId && m.senderName)
+                    .map((m) => [m.senderId, { id: m.senderId, name: m.senderName }])
+                ).values()
+              )}
             />
           </div>
         </div>

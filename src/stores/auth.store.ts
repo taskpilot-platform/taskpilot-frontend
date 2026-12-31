@@ -13,6 +13,7 @@ import {
 import { disconnectAllRealtime } from "@/lib/realtime";
 import { oneSignalLogin, oneSignalLogout } from "@/lib/onesignal";
 import { isTokenValid } from "@/lib/utils";
+import { usePreferencesStore } from "@/stores/preferences.store";
 import type { AuthResponse, LoginRequest, RegisterRequest } from "@/types/auth";
 import type { UserProfile } from "@/types/user";
 
@@ -329,6 +330,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // Invalidate current session synchronously before awaiting network revoke so an
     // in-flight refresh cannot resurrect the logged-out session.
     inFlightProfileRefresh = null;
+    usePreferencesStore.getState().reset();
     clearSessionState({ redirectToLogin: false, broadcast: true });
     set({
       accessToken: null,
@@ -365,6 +367,7 @@ registerAuthBridge({
   },
   onSessionCleared: () => {
     inFlightProfileRefresh = null;
+    usePreferencesStore.getState().reset();
     useAuthStore.setState({
       accessToken: null,
       refreshToken: null,

@@ -17,6 +17,8 @@ import {
   TerminalRealtimeError,
 } from "@/lib/realtime-access";
 import { useAuthStore } from "@/stores/auth.store";
+import { usePreferencesStore } from "@/stores/preferences.store";
+import { playNotificationChime } from "@/lib/notificationSound";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import type { NotificationItem } from "@/types/notification";
 import { LayoutDashboard, ShieldCheck, UserRound, LogOut, FolderKanban, Users, Code, Settings, Menu, ChevronLeft, Bot, Bell, MessageSquare, MessagesSquare, Video, CalendarDays, BarChart3 } from "lucide-react";
@@ -177,6 +179,9 @@ const startNotificationStream = (token: string, attempt: number = 0) => {
               window.location.href = `/notifications/${item.id}`;
             },
           });
+          if (usePreferencesStore.getState().preferences.soundEffectsEnabled) {
+            playNotificationChime();
+          }
           window.dispatchEvent(new CustomEvent("notificationCreated", { detail: item }));
         } catch {
           // Ignore JSON parse errors
@@ -312,6 +317,12 @@ export default function MainLayout() {
     window.addEventListener("profileUpdated", handleProfileUpdated);
     return () => window.removeEventListener("profileUpdated", handleProfileUpdated);
   }, [profile, isHydrating, refreshProfile]);
+
+  useEffect(() => {
+    if (accessToken) {
+      void usePreferencesStore.getState().loadPreferences();
+    }
+  }, [accessToken]);
 
   const currentPathRef = useRef(location.pathname);
   useEffect(() => {
