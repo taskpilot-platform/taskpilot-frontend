@@ -982,6 +982,9 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
             onSelectFile={setPendingFile}
             onInsertEmoji={handleInsertEmoji}
             sendAriaLabel={t("chat.send", { defaultValue: "Gửi" })}
+            mentionCandidates={(room.members ?? [])
+              .filter((m) => m.userId !== currentUserId)
+              .map((m) => ({ id: m.userId, name: m.fullName || `User #${m.userId}` }))}
           />
         </div>
       </div>

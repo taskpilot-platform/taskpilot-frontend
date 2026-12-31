@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Bold,
@@ -21,6 +21,12 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { EmojiPickerPopover } from "@/components/chat/EmojiPickerPopover";
 import { extractPastedMarkdownTable, isMultilineText } from "@/components/chat/clipboardTable";
+import { usePreferencesStore } from "@/stores/preferences.store";
+
+export interface ChatMentionCandidate {
+  id: number;
+  name: string;
+}
 
 interface TeamsRichComposerProps {
   value: string;
@@ -39,6 +45,7 @@ interface TeamsRichComposerProps {
   onSelectFile?: (file: File) => void;
   onInsertEmoji: (emoji: string) => void;
   sendAriaLabel: string;
+  mentionCandidates?: ChatMentionCandidate[];
 }
 
 const SAMPLE_TABLE_MD =
@@ -61,11 +68,80 @@ export const TeamsRichComposer: React.FC<TeamsRichComposerProps> = ({
   onSelectFile,
   onInsertEmoji,
   sendAriaLabel,
+  mentionCandidates = [],
 }) => {
   const { t } = useTranslation();
+  const chatEnterToSend = usePreferencesStore((s) => s.preferences.chatEnterToSend);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState<{ start: number; query: string } | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const filteredMentions = useMemo(() => {
+    if (!mentionQuery || mentionCandidates.length === 0) return [];
+    const q = mentionQuery.query.trim().toLowerCase();
+    return mentionCandidates
+      .filter((c) => !q || c.name.toLowerCase().includes(q))
+      .slice(0, 6);
+  }, [mentionQuery, mentionCandidates]);
+
+  const updateMentionContext = (nextValue: string, caret: number) => {
+    if (mentionCandidates.length === 0) {
+      if (mentionQuery) setMentionQuery(null);
+      return;
+    }
+    const before = nextValue.slice(0, caret);
+    const match = /(?:^|[\s(])@([^\s@]*)$/.exec(before);
+    if (match) {
+      const start = before.lastIndexOf("@");
+      setMentionQuery({ start, query: match[1] ?? "" });
+    } else if (mentionQuery) {
+      setMentionQuery(null);
+    }
+  };
+
+  const applyMention = (candidate: ChatMentionCandidate) => {
+    if (!mentionQuery) return;
+    const el = isExpanded ? textareaRef.current : inputRef?.current;
+    const caret = el?.selectionStart ?? value.length;
+    const insertion = `@${candidate.name} `;
+    const next = value.slice(0, mentionQuery.start) + insertion + value.slice(caret);
+    const nextCaret = mentionQuery.start + insertion.length;
+    onChange(next);
+    setMentionQuery(null);
+    setTimeout(() => {
+      const active = isExpanded ? textareaRef.current : inputRef?.current;
+      active?.focus();
+      if (active && typeof active.setSelectionRange === "function") {
+        active.setSelectionRange(nextCaret, nextCaret);
+      }
+    }, 0);
+  };
+
+  const mentionDropdown = filteredMentions.length > 0 && (
+    <div
+      className="absolute bottom-full left-0 mb-1.5 w-64 max-h-48 overflow-y-auto rounded-lg border border-border bg-popover text-popover-foreground shadow-lg z-40 py-1"
+      data-testid="chat-mention-picker"
+    >
+      {filteredMentions.map((c) => (
+        <button
+          key={c.id}
+          type="button"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            applyMention(c);
+          }}
+          className="w-full px-3 py-1.5 text-left text-xs hover:bg-accent flex items-center gap-2"
+          data-testid={`chat-mention-option-${c.id}`}
+        >
+          <span className="w-5 h-5 rounded-full bg-[#5B5FC7]/15 text-[#5B5FC7] dark:text-[#A8ADFF] flex items-center justify-center text-[10px] font-bold shrink-0">
+            {c.name.slice(0, 1).toUpperCase()}
+          </span>
+          <span className="truncate font-medium">{c.name}</span>
+        </button>
+      ))}
+    </div>
+  );
 
   const focusActiveEditor = () => {
     setTimeout(() => {
@@ -278,6 +354,8 @@ export const TeamsRichComposer: React.FC<TeamsRichComposerProps> = ({
 
   if (isExpanded) {
     return (
+      <div className="relative">
+      {mentionDropdown}
       <form
         onSubmit={onSubmit}
         className="rounded-md border border-border/80 bg-background transition-colors focus-within:border-b-2 focus-within:border-b-[#5B5FC7] dark:focus-within:border-b-[#7F85F5] overflow-hidden"
@@ -346,9 +424,23 @@ export const TeamsRichComposer: React.FC<TeamsRichComposerProps> = ({
         <textarea
           ref={textareaRef}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            onChange(e.target.value);
+            updateMentionContext(e.target.value, e.target.selectionStart ?? e.target.value.length);
+          }}
           onPaste={handlePaste}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Escape" && mentionQuery) {
+              e.preventDefault();
+              setMentionQuery(null);
+              return;
+            }
+            if (filteredMentions.length > 0 && e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+              e.preventDefault();
+              applyMention(filteredMentions[0]);
+              return;
+            }
             if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
               e.preventDefault();
               onSubmit();
@@ -368,10 +460,13 @@ export const TeamsRichComposer: React.FC<TeamsRichComposerProps> = ({
           <div className="ml-auto">{actionIcons}</div>
         </div>
       </form>
+      </div>
     );
   }
 
   return (
+    <div className="relative">
+    {mentionDropdown}
     <form
       onSubmit={onSubmit}
       className="flex items-center gap-1 rounded-md border border-border/80 bg-background px-2.5 py-1.5 transition-colors focus-within:border-b-2 focus-within:border-b-[#5B5FC7] dark:focus-within:border-b-[#7F85F5]"
@@ -379,8 +474,34 @@ export const TeamsRichComposer: React.FC<TeamsRichComposerProps> = ({
       <Input
         ref={inputRef}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          onChange(e.target.value);
+          updateMentionContext(e.target.value, e.target.selectionStart ?? e.target.value.length);
+        }}
         onPaste={handlePaste}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === "Escape" && mentionQuery) {
+            e.preventDefault();
+            setMentionQuery(null);
+            return;
+          }
+          if (filteredMentions.length > 0 && e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault();
+            applyMention(filteredMentions[0]);
+            return;
+          }
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            onSubmit();
+            return;
+          }
+          if (e.key === "Enter" && !chatEnterToSend) {
+            e.preventDefault();
+            setIsExpanded(true);
+            setTimeout(() => textareaRef.current?.focus(), 0);
+          }
+        }}
         placeholder={placeholder}
         disabled={disabled}
         className="flex-1 bg-transparent border-0 shadow-none focus-visible:ring-0 text-base md:text-sm px-1.5 py-1 min-w-0 h-8"
@@ -388,6 +509,7 @@ export const TeamsRichComposer: React.FC<TeamsRichComposerProps> = ({
       />
       {actionIcons}
     </form>
+    </div>
   );
 };
 

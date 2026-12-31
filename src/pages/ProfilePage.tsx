@@ -11,6 +11,7 @@ import {
   Mail,
   Save,
   ShieldAlert,
+  SlidersHorizontal,
   UserCircle2,
   UserCog,
   Upload,
@@ -30,8 +31,9 @@ import { profileService } from "@/services/profile.service";
 import { useAuthStore } from "@/stores/auth.store";
 import type { UserProfile } from "@/types/user";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { PreferencesTab } from "@/components/profile/PreferencesTab";
 
-type ProfileTab = "profile" | "security";
+type ProfileTab = "profile" | "security" | "preferences";
 const ALL_OAUTH_PROVIDERS = ["google", "github"] as const;
 const ALLOWED_AVATAR_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
@@ -365,6 +367,16 @@ export default function ProfilePage() {
             <KeyRound className="h-4 w-4" />
             {t("profile.tab_security")}
           </Button>
+          <Button
+            type="button"
+            variant={activeTab === "preferences" ? "default" : "ghost"}
+            className="gap-2 whitespace-nowrap"
+            onClick={() => setActiveTab("preferences")}
+            data-testid="profile-tab-preferences"
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            {t("preferences.tab_title", { defaultValue: "Cài đặt cá nhân" })}
+          </Button>
         </div>
       </div>
 
@@ -387,6 +399,8 @@ export default function ProfilePage() {
             </div>
           </div>
         </div>
+      ) : activeTab === "preferences" ? (
+        <PreferencesTab />
       ) : activeTab === "profile" ? (
         <div className="grid gap-4 lg:grid-cols-3">
           <Card className="lg:col-span-1">
