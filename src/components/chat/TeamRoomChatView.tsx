@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  SendHorizontal,
   Loader2,
   User,
   Users,
@@ -10,23 +9,96 @@ import {
   X,
   WifiOff,
   CornerDownRight,
+  FileText,
+  Image as ImageIcon,
 } from "lucide-react";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { EmojiPickerPopover } from "@/components/chat/EmojiPickerPopover";
 import { QUICK_REACTION_EMOJIS } from "@/components/chat/reactionEmojis";
+import { ChatMessageMarkdown } from "@/components/chat/ChatMessageMarkdown";
+import { TeamsRichComposer } from "@/components/chat/TeamsRichComposer";
 import {
   getDateDividerLabel,
   isDifferentCalendarDay,
   shouldGroupWithPrevious,
 } from "@/components/chat/messageGrouping";
 import { scrollToCenterInParent } from "@/lib/scroll";
+import { saveBlob } from "@/lib/download";
+import { compressImageForUpload } from "@/lib/image-compress";
 import { teamChatService } from "@/services/team-chat.service";
 import { getApiErrorMessage } from "@/lib/http";
 import { authStorage } from "@/lib/storage";
 import { useAuthStore } from "@/stores/auth.store";
 import type { TeamChatMessageDto, TeamChatRoomDto } from "@/types/collab";
+
+const IMAGE_FILE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
+
+function isImageAttachment(fileName?: string | null, contentType?: string | null): boolean {
+  if (contentType && contentType.toLowerCase().startsWith("image/")) return true;
+  return Boolean(fileName && IMAGE_FILE_EXT_RE.test(fileName.trim()));
+}
+
+function TeamChatInlineImagePreview({
+  roomId,
+  attachmentId,
+  fileName,
+  onOpenLightbox,
+}: {
+  roomId: number;
+  attachmentId: number;
+  fileName: string;
+  onOpenLightbox: (url: string, name: string) => void;
+}) {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    if (typeof teamChatService.downloadAttachmentBlob !== "function") {
+      return;
+    }
+    void teamChatService
+      .downloadAttachmentBlob(roomId, attachmentId)
+      .then((blob) => {
+        if (!active || !blob?.size) return;
+        objectUrl = URL.createObjectURL(blob);
+        setPreviewUrl(objectUrl);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [roomId, attachmentId]);
+
+  if (failed || !previewUrl) {
+    return null;
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpenLightbox(previewUrl, fileName);
+      }}
+      className="mt-2 block overflow-hidden rounded-lg border border-black/10 dark:border-white/10 bg-black/5 hover:opacity-95 transition-opacity max-w-[260px]"
+      title={`Xem ảnh ${fileName}`}
+      data-testid={`team-chat-inline-image-${attachmentId}`}
+    >
+      <img
+        src={previewUrl}
+        alt={fileName}
+        className="max-h-48 w-auto object-contain rounded-lg"
+      />
+    </button>
+  );
+}
 
 interface TeamRoomChatViewProps {
   room: TeamChatRoomDto;
@@ -50,6 +122,9 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
   const [isSending, setIsSending] = useState(false);
   const [sendingStatus, setSendingStatus] = useState<string | null>(null);
   const [pendingSendText, setPendingSendText] = useState<string | null>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [pendingFilePreviewUrl, setPendingFilePreviewUrl] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; name: string } | null>(null);
   const [activeMessageId, setActiveMessageId] = useState<number | null>(null);
   const [replyingTo, setReplyingTo] = useState<TeamChatMessageDto | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -67,13 +142,26 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
   onRoomActivityRef.current = onRoomActivity;
   isConnectedRef.current = isConnected;
 
+  useEffect(() => {
+    if (!pendingFile || !pendingFile.type.startsWith("image/")) {
+      setPendingFilePreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(pendingFile);
+    setPendingFilePreviewUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [pendingFile]);
+
   const normalizedFilter = searchQuery.trim().toLowerCase();
   const visibleMessages = useMemo(() => {
     if (!normalizedFilter) return messages;
     return messages.filter(
       (m) =>
         m.content?.toLowerCase().includes(normalizedFilter) ||
-        m.senderName?.toLowerCase().includes(normalizedFilter)
+        m.senderName?.toLowerCase().includes(normalizedFilter) ||
+        m.attachmentFileName?.toLowerCase().includes(normalizedFilter)
     );
   }, [messages, normalizedFilter]);
 
@@ -134,6 +222,7 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
                 m.id === items[idx].id &&
                 m.content === items[idx].content &&
                 m.isDeleted === items[idx].isDeleted &&
+                m.attachmentId === items[idx].attachmentId &&
                 reactionSignature(m.reactions) === reactionSignature(items[idx].reactions)
             )
           ) {
@@ -148,7 +237,8 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
 
         if (items.length > 0 && (!silent || hasNewLastMessage)) {
           const last = items[items.length - 1];
-          const preview = last.senderName ? `${last.senderName}: ${last.content}` : last.content;
+          const previewText = last.attachmentId ? `📎 ${last.content}` : last.content;
+          const preview = last.senderName ? `${last.senderName}: ${previewText}` : previewText;
           onRoomActivityRef.current?.(targetRoomId, preview, last.createdAt);
           void teamChatService.markRead(targetRoomId, last.id).catch(() => undefined);
           setTimeout(() => scrollToBottom(silent ? "smooth" : "auto"), 50);
@@ -176,6 +266,8 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
     stompWaitersRef.current.clear();
     setMessages([]);
     setInputValue("");
+    setPendingFile(null);
+    setLightboxImage(null);
     setReplyingTo(null);
     setError(null);
     setIsConnected(false);
@@ -232,9 +324,10 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
           if (waiter) {
             waiter(true);
           }
+          const previewText = incoming.attachmentId ? `📎 ${incoming.content}` : incoming.content;
           const preview = incoming.senderName
-            ? `${incoming.senderName}: ${incoming.content}`
-            : incoming.content;
+            ? `${incoming.senderName}: ${previewText}`
+            : previewText;
           onRoomActivityRef.current?.(targetRoomId, preview, incoming.createdAt);
           void teamChatService.markRead(targetRoomId, incoming.id).catch(() => undefined);
           setTimeout(() => scrollToBottom("smooth"), 50);
@@ -261,7 +354,6 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
     };
   }, [room.id, token, fetchHistory]);
 
-  // Lightweight live sync safety net
   useEffect(() => {
     if (!token) {
       return;
@@ -308,23 +400,45 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
   const handleSendMessage = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const content = inputValue.trim();
-    if (!content || isSending) return;
+    if ((!content && !pendingFile) || isSending) return;
 
     const targetRoomId = room.id;
     const targetEpoch = roomEpochRef.current;
     const replyToId = replyingTo?.id ?? null;
 
     setIsSending(true);
-    setPendingSendText(content);
-    setSendingStatus(t("chat.sending_sync", { defaultValue: "Đang gửi..." }));
+    setPendingSendText(content || pendingFile?.name || null);
+    setSendingStatus(
+      pendingFile
+        ? t("chat.uploading_attachment", { defaultValue: "Đang tải tệp lên máy chủ..." })
+        : t("chat.sending_sync", { defaultValue: "Đang gửi..." })
+    );
     setError(null);
     setTimeout(() => scrollToBottom("smooth"), 30);
 
     try {
+      let uploadedAttachmentId: number | undefined;
+      if (pendingFile) {
+        const fileToUpload = await compressImageForUpload(pendingFile);
+        const uploadRes = await teamChatService.uploadAttachment(targetRoomId, fileToUpload);
+        if (activeRoomIdRef.current !== targetRoomId || roomEpochRef.current !== targetEpoch) return;
+        uploadedAttachmentId = uploadRes.data?.id;
+        if (!uploadedAttachmentId) {
+          setError("Không thể tải tệp đính kèm lên nhóm");
+          return;
+        }
+      }
+
+      setSendingStatus(t("chat.sending_sync", { defaultValue: "Đang gửi..." }));
       const res = await teamChatService.sendMessage(targetRoomId, {
         content,
-        messageType: "TEXT",
+        messageType: uploadedAttachmentId
+          ? pendingFile?.type.startsWith("image/")
+            ? "IMAGE"
+            : "FILE"
+          : "TEXT",
         replyToId,
+        ...(uploadedAttachmentId ? { attachmentId: uploadedAttachmentId } : {}),
       });
       if (activeRoomIdRef.current !== targetRoomId || roomEpochRef.current !== targetEpoch) return;
       if (!res.data) {
@@ -369,9 +483,11 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
         });
       }
 
-      const preview = sent.senderName ? `${sent.senderName}: ${sent.content}` : sent.content;
+      const previewText = sent.attachmentId ? `📎 ${sent.content}` : sent.content;
+      const preview = sent.senderName ? `${sent.senderName}: ${previewText}` : previewText;
       onRoomActivityRef.current?.(targetRoomId, preview, sent.createdAt);
       setInputValue("");
+      setPendingFile(null);
       setReplyingTo(null);
       setTimeout(() => scrollToBottom("smooth"), 50);
     } catch (err) {
@@ -425,7 +541,6 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
       className="flex-1 flex flex-col h-full overflow-hidden bg-background"
       data-testid="team-room-chat-view"
     >
-      {/* Unobtrusive reconnecting strip only when disconnected */}
       {!isConnected && !isLoading && (
         <div className="px-4 py-1 border-b border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[11px] flex items-center justify-center gap-1.5 shrink-0">
           <WifiOff className="h-3 w-3 shrink-0" />
@@ -553,7 +668,6 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
                     }`}
                     data-testid={`team-msg-${msg.id}`}
                   >
-                    {/* Others' avatar (or spacer when grouped) */}
                     {!isMe &&
                       (isGrouped ? (
                         <div className="w-8 shrink-0" />
@@ -571,7 +685,6 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
                         isMe ? "items-end" : "items-start"
                       }`}
                     >
-                      {/* Sender + timestamp row on first message of a group */}
                       {!isGrouped && (
                         <div
                           className={`flex items-center gap-2 text-[11px] text-muted-foreground mb-1 ${
@@ -587,7 +700,6 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
                         </div>
                       )}
 
-                      {/* Bubble + Always-Mounted Floating Toolbar */}
                       <div className="relative max-w-full">
                         <div
                           onClick={() => {
@@ -626,10 +738,54 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
                             </button>
                           )}
 
-                          <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                          {msg.isDeleted ? (
+                            <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                          ) : (
+                            <ChatMessageMarkdown content={msg.content} />
+                          )}
+
+                          {!msg.isDeleted &&
+                            msg.attachmentId &&
+                            msg.attachmentFileName &&
+                            isImageAttachment(msg.attachmentFileName, msg.attachmentContentType) && (
+                              <TeamChatInlineImagePreview
+                                roomId={room.id}
+                                attachmentId={msg.attachmentId}
+                                fileName={msg.attachmentFileName}
+                                onOpenLightbox={(url, name) => setLightboxImage({ url, name })}
+                              />
+                            )}
+
+                          {!msg.isDeleted && msg.attachmentId && msg.attachmentFileName && (
+                            <div className="mt-2 pt-2 border-t border-black/10 dark:border-white/10 flex items-center gap-2 text-xs">
+                              <FileText className="h-4 w-4 shrink-0 text-[#5B5FC7] dark:text-[#C5C8FF]" />
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const targetRoomId = room.id;
+                                  const targetEpoch = roomEpochRef.current;
+                                  void teamChatService
+                                    .downloadAttachmentBlob(targetRoomId, msg.attachmentId!)
+                                    .then((blob) => saveBlob(blob, msg.attachmentFileName!))
+                                    .catch((err: unknown) => {
+                                      if (
+                                        activeRoomIdRef.current === targetRoomId &&
+                                        roomEpochRef.current === targetEpoch
+                                      ) {
+                                        setError(getApiErrorMessage(err) || "Tải tệp thất bại");
+                                      }
+                                    });
+                                }}
+                                className="underline truncate hover:opacity-80 cursor-pointer bg-transparent border-0 p-0 text-inherit"
+                              >
+                                {msg.attachmentFileName}
+                              </button>
+                            </div>
+                          )}
                         </div>
 
-                        {/* Floating Toolbar: ALWAYS mounted in DOM, opacity-toggled */}
+                        {/* Always-mounted floating toolbar */}
                         {!msg.isDeleted && (
                           <div
                             className={`absolute -top-9 z-20 ${
@@ -698,7 +854,6 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
                         )}
                       </div>
 
-                      {/* Reaction Pills */}
                       {msg.reactions && msg.reactions.length > 0 && !msg.isDeleted && (
                         <div className={`flex flex-wrap gap-1 mt-1 ${isMe ? "justify-end" : "justify-start"}`}>
                           {msg.reactions.map((r) => {
@@ -731,8 +886,15 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
 
           {isSending && sendingStatus && (
             <div className="flex justify-end mt-3.5" data-testid="team-msg-sending-indicator">
-              <div className="max-w-[85%] sm:max-w-[75%] rounded-lg bg-[#E8EBFA]/80 dark:bg-[#3D3E66]/80 text-foreground px-3.5 py-2 text-sm leading-relaxed space-y-1">
+              <div className="max-w-[85%] sm:max-w-[75%] rounded-lg bg-[#E8EBFA]/80 dark:bg-[#3D3E66]/80 text-foreground px-3.5 py-2 text-sm leading-relaxed space-y-2">
                 {pendingSendText && <p className="whitespace-pre-wrap break-words">{pendingSendText}</p>}
+                {pendingFilePreviewUrl && (
+                  <img
+                    src={pendingFilePreviewUrl}
+                    alt={pendingFile?.name || "Uploading image"}
+                    className="max-h-48 max-w-full rounded-lg object-contain opacity-90 border border-black/10 dark:border-white/10"
+                  />
+                )}
                 <div className="flex items-center justify-end gap-1.5 text-[11px] text-muted-foreground">
                   <Loader2 className="h-3 w-3 animate-spin shrink-0" />
                   <span>{sendingStatus}</span>
@@ -744,7 +906,7 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
         </div>
       </div>
 
-      {/* Unified MS Teams Composer */}
+      {/* Unified MS Teams Rich Composer */}
       <div className="shrink-0 bg-background">
         <div className="mx-auto w-full max-w-[920px] px-3 sm:px-6 pb-3 pt-1 space-y-2">
           {replyingTo && (
@@ -770,47 +932,85 @@ export const TeamRoomChatView: React.FC<TeamRoomChatViewProps> = ({
             </div>
           )}
 
-          <form
-            onSubmit={handleSendMessage}
-            className="flex items-center gap-1.5 rounded-md border border-border/80 bg-background px-2.5 py-1.5 transition-colors focus-within:border-b-2 focus-within:border-b-[#5B5FC7] dark:focus-within:border-b-[#7F85F5]"
-          >
-            <Input
-              ref={inputRef}
-              placeholder={t("chat.type_a_message", {
-                defaultValue: "Nhập tin nhắn...",
-              })}
-              value={inputValue}
-              onChange={(e) => setInputValue(e.target.value)}
-              disabled={isSending}
-              className="flex-1 bg-transparent border-0 shadow-none focus-visible:ring-0 text-base md:text-sm px-1.5 py-1 min-w-0 h-8"
-              data-testid="team-room-chat-input"
-            />
-            <EmojiPickerPopover
-              onSelect={handleInsertEmoji}
-              disabled={isSending}
-              testId="team-room-emoji-btn"
-            />
-            <div className="h-5 w-px bg-border/70 shrink-0" aria-hidden="true" />
-            <button
-              type="submit"
-              disabled={isSending || !inputValue.trim()}
-              className={`h-8 w-8 inline-flex items-center justify-center rounded-md transition-colors shrink-0 ${
-                isSending || !inputValue.trim()
-                  ? "text-muted-foreground/50 cursor-not-allowed"
-                  : "text-[#5B5FC7] dark:text-[#7F85F5] hover:bg-[#E8EBFA]/60 dark:hover:bg-[#3D3E66]/60"
-              }`}
-              aria-label={t("chat.send", { defaultValue: "Gửi" })}
-              data-testid="team-room-chat-send-btn"
+          {pendingFile && (
+            <div
+              className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-[#F5F5F5] dark:bg-[#292929] px-2.5 py-1.5 text-xs"
+              data-testid="team-room-pending-attachment"
             >
-              {isSending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <SendHorizontal className="h-4 w-4" />
-              )}
-            </button>
-          </form>
+              <div className="flex items-center gap-2 min-w-0">
+                {pendingFilePreviewUrl ? (
+                  <img
+                    src={pendingFilePreviewUrl}
+                    alt={pendingFile.name}
+                    className="h-8 w-8 rounded object-cover border shrink-0"
+                  />
+                ) : (
+                  <ImageIcon className="h-4 w-4 text-[#5B5FC7] dark:text-[#7F85F5] shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <div className="font-medium truncate">{pendingFile.name}</div>
+                  <div className="text-[10px] text-muted-foreground">
+                    {(pendingFile.size / 1024).toFixed(1)} KB
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingFile(null)}
+                className="text-muted-foreground hover:text-foreground shrink-0"
+                aria-label="Gỡ tệp đính kèm"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          <TeamsRichComposer
+            value={inputValue}
+            onChange={setInputValue}
+            onSubmit={handleSendMessage}
+            placeholder={t("chat.type_a_message", { defaultValue: "Nhập tin nhắn..." })}
+            disabled={isSending}
+            isSending={isSending}
+            canSend={Boolean(inputValue.trim() || pendingFile)}
+            inputRef={inputRef}
+            inputTestId="team-room-chat-input"
+            sendTestId="team-room-chat-send-btn"
+            emojiTestId="team-room-emoji-btn"
+            attachTestId="team-room-attach-btn"
+            fileInputTestId="team-room-file-input"
+            onSelectFile={setPendingFile}
+            onInsertEmoji={handleInsertEmoji}
+            sendAriaLabel={t("chat.send", { defaultValue: "Gửi" })}
+          />
         </div>
       </div>
+
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setLightboxImage(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="relative max-w-4xl max-h-[90vh]" onClick={(e) => e.stopPropagation()}>
+            <Button
+              type="button"
+              size="icon"
+              variant="secondary"
+              onClick={() => setLightboxImage(null)}
+              className="absolute -top-3 -right-3 rounded-full h-8 w-8 shadow-lg"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+            <img
+              src={lightboxImage.url}
+              alt={lightboxImage.name}
+              className="max-h-[85vh] max-w-full rounded-xl object-contain shadow-2xl"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

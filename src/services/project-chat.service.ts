@@ -52,6 +52,19 @@ export const projectChatService = {
     ),
 
   /**
+   * Toggle an emoji reaction on a project channel message.
+   */
+  toggleReaction: (
+    projectId: number,
+    messageId: number,
+    emoji: string,
+  ): Promise<ApiResponse<ProjectChatMessage>> =>
+    api.post<ProjectChatMessage>(
+      `/v1/projects/${projectId}/chat/messages/${messageId}/reactions/toggle`,
+      { emoji },
+    ),
+
+  /**
    * Initialize a STOMP WebSocket connection to the project chat topic.
    */
   createStompClient: (
