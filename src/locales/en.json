@@ -1133,7 +1133,22 @@
     "today": "Today",
     "yesterday": "Yesterday",
     "type_a_message": "Type a message...",
-    "reconnecting": "Reconnecting..."
+    "reconnecting": "Reconnecting...",
+    "format_toolbar_toggle": "Format message",
+    "attach_file_tooltip": "Attach image or file (or paste Ctrl+V)",
+    "attach_file_label": "Attach file",
+    "insert_table": "Insert table",
+    "discard_draft": "Discard draft",
+    "rich_composer_hint": "Ctrl+Enter to send • Paste images or tables from Excel/Web",
+    "meeting_started": "Meeting started",
+    "meeting_ended": "Meeting ended",
+    "meeting_scheduled": "Scheduled",
+    "live_now": "Live now",
+    "join_meeting": "Join",
+    "view_recap": "View recap",
+    "watch_recording": "Details",
+    "content_section": "Content",
+    "transcript": "Transcript"
   },
   "landing": {
     "nav": {

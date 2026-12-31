@@ -1133,7 +1133,22 @@
     "today": "Hôm nay",
     "yesterday": "Hôm qua",
     "type_a_message": "Nhập tin nhắn...",
-    "reconnecting": "Đang kết nối lại..."
+    "reconnecting": "Đang kết nối lại...",
+    "format_toolbar_toggle": "Định dạng tin nhắn",
+    "attach_file_tooltip": "Đính kèm ảnh hoặc tài liệu (hoặc dán Ctrl+V)",
+    "attach_file_label": "Đính kèm tệp",
+    "insert_table": "Chèn bảng",
+    "discard_draft": "Xóa nháp",
+    "rich_composer_hint": "Ctrl+Enter để gửi • Dán ảnh hoặc bảng từ Excel/Web",
+    "meeting_started": "Cuộc họp đã bắt đầu",
+    "meeting_ended": "Cuộc họp đã kết thúc",
+    "meeting_scheduled": "Đã lên lịch",
+    "live_now": "Đang diễn ra",
+    "join_meeting": "Tham gia",
+    "view_recap": "Xem bản ghi",
+    "watch_recording": "Chi tiết",
+    "content_section": "Nội dung",
+    "transcript": "Bản chép lời"
   },
   "landing": {
     "nav": {

@@ -1,9 +1,10 @@
-import { api } from "@/lib/http";
+import { api, http } from "@/lib/http";
 import type { RealtimeAccessLossReason } from "@/lib/realtime-access";
 import { createTopicStompClient, type CreateTopicStompClientOptions } from "@/lib/stomp-topic-client";
 import type { ApiResponse } from "@/types/api";
 import type { PaginatedResult } from "@/services/project-files.service";
 import type {
+  TeamChatAttachmentDto,
   TeamChatEventPayload,
   TeamChatMemberDto,
   TeamChatMessageDto,
@@ -48,9 +49,37 @@ export const teamChatService = {
 
   sendMessage: (
     roomId: number,
-    payload: { content: string; messageType?: string; replyToId?: number | null }
+    payload: {
+      content: string;
+      messageType?: string;
+      replyToId?: number | null;
+      attachmentId?: number | null;
+    }
   ): Promise<ApiResponse<TeamChatMessageDto>> =>
     api.post<TeamChatMessageDto>(`/v1/team-chat/rooms/${roomId}/messages`, payload),
+
+  uploadAttachment: (
+    roomId: number,
+    file: File,
+    signal?: AbortSignal
+  ): Promise<ApiResponse<TeamChatAttachmentDto>> => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return http
+      .post<ApiResponse<TeamChatAttachmentDto>>(
+        `/v1/team-chat/rooms/${roomId}/attachments`,
+        formData,
+        signal ? { signal } : undefined
+      )
+      .then((r) => r.data);
+  },
+
+  downloadAttachmentBlob: (roomId: number, attachmentId: number): Promise<Blob> =>
+    http
+      .get<Blob>(`/v1/team-chat/rooms/${roomId}/attachments/${attachmentId}/download`, {
+        responseType: "blob",
+      })
+      .then((r) => r.data),
 
   toggleReaction: (
     roomId: number,

@@ -27,6 +27,7 @@ export interface ProjectChatMessage {
   fileId?: number;
   fileName?: string;
   createdAt: string;
+  reactions?: TeamChatReactionSummary[];
 }
 
 export interface SendChatMessagePayload {
@@ -73,6 +74,15 @@ export interface TeamChatReactionSummary {
   userIds: number[];
 }
 
+export interface TeamChatAttachmentDto {
+  id: number;
+  roomId: number;
+  fileName: string;
+  contentType?: string | null;
+  fileSize: number;
+  createdAt: string;
+}
+
 export interface TeamChatMessageDto {
   id: number;
   roomId: number;
@@ -87,6 +97,10 @@ export interface TeamChatMessageDto {
   createdAt: string;
   updatedAt?: string | null;
   reactions: TeamChatReactionSummary[];
+  attachmentId?: number | null;
+  attachmentFileName?: string | null;
+  attachmentContentType?: string | null;
+  attachmentFileSize?: number | null;
 }
 
 export interface TeamChatEventPayload {

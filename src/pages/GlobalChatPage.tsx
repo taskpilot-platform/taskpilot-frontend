@@ -49,6 +49,7 @@ import {
 import type { TeamChatRoomDto } from "@/types/collab";
 import type { MyProject } from "@/types/project";
 import type { UserProfile } from "@/types/user";
+import type { ProjectMeetingDto } from "@/types/meeting";
 
 type ConversationType = "PROJECT" | "GROUP" | "TEAM_ROOM";
 type ChatViewTab = "chat" | "files" | "meetings";
@@ -92,6 +93,8 @@ export default function GlobalChatPage() {
   const [channelsExpanded, setChannelsExpanded] = useState(true);
   const [inChatSearchOpen, setInChatSearchOpen] = useState(false);
   const [inChatSearchQuery, setInChatSearchQuery] = useState("");
+  const [activeProjectMeeting, setActiveProjectMeeting] = useState<ProjectMeetingDto | null>(null);
+  const [pendingJoinMeetingId, setPendingJoinMeetingId] = useState<number | null>(null);
   const inChatSearchInputRef = useRef<HTMLInputElement>(null);
 
   const [isLoading, setIsLoading] = useState(true);
@@ -106,10 +109,12 @@ export default function GlobalChatPage() {
       ? "tok"
       : "anon";
 
-  // Clear in-chat search whenever switching conversations
+  // Clear in-chat search and active meeting state whenever switching conversations
   useEffect(() => {
     setInChatSearchOpen(false);
     setInChatSearchQuery("");
+    setActiveProjectMeeting(null);
+    setPendingJoinMeetingId(null);
   }, [activeType, selectedProjectId, selectedTeamRoomId, selectedGroupId]);
 
   useEffect(() => {
@@ -986,8 +991,23 @@ export default function GlobalChatPage() {
                 </nav>
               </div>
 
-              {/* Right cluster: Meet now, Schedule, Members, Find in chat */}
+              {/* Right cluster: Join Active Meeting, Meet now, Schedule, Members, Find in chat */}
               <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                {activeType === "PROJECT" && activeProjectMeeting && (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setPendingJoinMeetingId(activeProjectMeeting.id);
+                      setActiveTab("meetings");
+                    }}
+                    className="h-8 px-3 text-xs gap-1.5 bg-[#5B5FC7] hover:bg-[#4F52B2] text-white"
+                    data-testid="btn-join-active-meeting"
+                  >
+                    <Video className="h-3.5 w-3.5" />
+                    <span>{t("chat.join_meeting", { defaultValue: "Tham gia" })}</span>
+                  </Button>
+                )}
+
                 <Button
                   size="sm"
                   variant="outline"
@@ -1110,6 +1130,11 @@ export default function GlobalChatPage() {
                       hideHeader={true}
                       embedded={true}
                       searchQuery={inChatSearchOpen ? inChatSearchQuery : ""}
+                      onActiveMeetingChange={setActiveProjectMeeting}
+                      onJoinMeeting={(meetingId) => {
+                        setPendingJoinMeetingId(meetingId);
+                        setActiveTab("meetings");
+                      }}
                     />
                   )}
                   {activeType === "TEAM_ROOM" && selectedTeamRoom && (
@@ -1169,10 +1194,11 @@ export default function GlobalChatPage() {
                 <div className="flex-1 p-4 overflow-y-auto">
                   {activeType === "PROJECT" && selectedProject ? (
                     <ProjectMeetingsTab
-                      key={`project-meetings-${selectedProject.id}`}
+                      key={`project-meetings-${selectedProject.id}-${pendingJoinMeetingId ?? "list"}`}
                       projectId={selectedProject.id}
                       isArchived={selectedProject.status === "ARCHIVED"}
                       currentUserId={currentUserId}
+                      initialJoinMeetingId={pendingJoinMeetingId}
                       hideHeader={true}
                     />
                   ) : (
