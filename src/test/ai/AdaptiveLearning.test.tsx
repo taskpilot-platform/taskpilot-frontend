@@ -280,16 +280,20 @@ describe("P9 Adaptive Batch Learning FE components and contracts", () => {
     fireEvent.click(screen.getByTestId("select-proposal-btn-11111111-1111-1111-1111-111111111111"));
     await waitFor(() => {
       expect(screen.getByTestId("adaptive-proposal-detail")).toBeInTheDocument();
+      expect(screen.getByTestId("adaptive-evaluate-btn")).toBeEnabled();
     });
 
     fireEvent.change(screen.getByTestId("adaptive-approve-reason-input"), {
       target: { value: "Verified holdout improvement" },
     });
+    await waitFor(() => {
+      expect(screen.getByTestId("adaptive-approve-btn")).toBeEnabled();
+    });
     fireEvent.click(screen.getByTestId("adaptive-approve-btn"));
     expect(approveSpy).not.toHaveBeenCalled();
 
     // Double-click confirm while request is in flight -> only 1 API call!
-    const confirmBtn = screen.getByTestId("adaptive-approve-confirm-btn");
+    const confirmBtn = await screen.findByTestId("adaptive-approve-confirm-btn");
     fireEvent.click(confirmBtn);
     fireEvent.click(confirmBtn);
     expect(approveSpy).toHaveBeenCalledTimes(1);
@@ -382,13 +386,17 @@ describe("P9 Adaptive Batch Learning FE components and contracts", () => {
     fireEvent.click(screen.getByTestId("select-proposal-btn-11111111-1111-1111-1111-111111111111"));
     await waitFor(() => {
       expect(screen.getByTestId("adaptive-proposal-detail")).toBeInTheDocument();
+      expect(screen.getByTestId("adaptive-evaluate-btn")).toBeEnabled();
     });
 
     fireEvent.change(screen.getByTestId("adaptive-approve-reason-input"), {
       target: { value: "Approve scope A" },
     });
+    await waitFor(() => {
+      expect(screen.getByTestId("adaptive-approve-btn")).toBeEnabled();
+    });
     fireEvent.click(screen.getByTestId("adaptive-approve-btn"));
-    fireEvent.click(screen.getByTestId("adaptive-approve-confirm-btn"));
+    fireEvent.click(await screen.findByTestId("adaptive-approve-confirm-btn"));
 
     // Switch to scope B BEFORE approve response arrives
     fireEvent.change(screen.getByTestId("adaptive-project-filter"), { target: { value: "99" } });
@@ -450,6 +458,8 @@ describe("P9 Adaptive Batch Learning FE components and contracts", () => {
     fireEvent.click(screen.getByTestId("select-proposal-btn-11111111-1111-1111-1111-111111111111"));
     await waitFor(() => {
       expect(screen.getByTestId("adaptive-proposal-detail")).toBeInTheDocument();
+      expect(screen.getByTestId("adaptive-evaluate-btn")).toBeEnabled();
+      expect(screen.getByTestId("adaptive-generate-proposal-btn")).toBeEnabled();
     });
 
     // Trigger both evaluate (will fail 409) and generate (will resolve) on scope 12/3
@@ -578,8 +588,11 @@ describe("P9 Adaptive Batch Learning FE components and contracts", () => {
     fireEvent.change(screen.getByTestId("adaptive-rollback-reason-input"), {
       target: { value: "Valid rollback on scope 100" },
     });
+    await waitFor(() => {
+      expect(screen.getByTestId("adaptive-rollback-btn")).toBeEnabled();
+    });
     fireEvent.click(screen.getByTestId("adaptive-rollback-btn"));
-    fireEvent.click(screen.getByTestId("adaptive-rollback-confirm-btn"));
+    fireEvent.click(await screen.findByTestId("adaptive-rollback-confirm-btn"));
 
     await waitFor(() => {
       expect(rollbackSpy).toHaveBeenCalledTimes(1);
@@ -613,9 +626,15 @@ describe("P9 Adaptive Batch Learning FE components and contracts", () => {
     fireEvent.change(screen.getByTestId("adaptive-manager-filter"), { target: { value: "3" } });
     fireEvent.click(await screen.findByTestId("select-proposal-btn-11111111-1111-1111-1111-111111111111"));
     await screen.findByTestId("adaptive-proposal-detail");
+    await waitFor(() => {
+      expect(screen.getByTestId("adaptive-evaluate-btn")).toBeEnabled();
+    });
     fireEvent.change(screen.getByTestId("adaptive-rollback-reason-input"), { target: { value: "Restore baseline" } });
+    await waitFor(() => {
+      expect(screen.getByTestId("adaptive-rollback-btn")).toBeEnabled();
+    });
     fireEvent.click(screen.getByTestId("adaptive-rollback-btn"));
-    fireEvent.click(screen.getByTestId("adaptive-rollback-confirm-btn"));
+    fireEvent.click(await screen.findByTestId("adaptive-rollback-confirm-btn"));
     await waitFor(() => expect(detailSpy).toHaveBeenCalledTimes(2));
     fireEvent.change(screen.getByTestId("adaptive-project-filter"), { target: { value: "77" } });
     await waitFor(() => expect(screen.getByTestId("adaptive-scope-revision")).toHaveTextContent("77"));
