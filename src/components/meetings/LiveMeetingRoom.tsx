@@ -140,16 +140,16 @@ function ParticipantTile({
 
   return (
     <div
-      className={`relative bg-slate-900 border rounded-xl overflow-hidden aspect-video flex flex-col items-center justify-center transition-all duration-200 shadow-md ${
+      className={`relative bg-[#1A1A1A] border rounded-xl overflow-hidden aspect-video flex flex-col items-center justify-center transition-all duration-200 shadow-xl ${
         view.isSpeaking
-          ? "border-emerald-500 ring-2 ring-emerald-500/50 shadow-emerald-950/40"
-          : "border-border/60 hover:border-border"
+          ? "border-[#5B5FC7] ring-2 ring-[#5B5FC7]/70 shadow-[#5B5FC7]/20"
+          : "border-white/10 hover:border-white/20"
       }`}
       data-testid={`participant-tile-${view.identity}`}
     >
       {/* Video or Avatar Placeholder */}
       {!view.isCameraOff ? (
-        <div className="w-full h-full relative overflow-hidden bg-slate-950 flex items-center justify-center">
+        <div className="w-full h-full relative overflow-hidden bg-[#141414] flex items-center justify-center">
           <video
             ref={videoRef}
             autoPlay
@@ -160,35 +160,35 @@ function ParticipantTile({
             }`}
           />
           {!hasVideoStream && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-slate-900 to-slate-950">
-              <Avatar className="w-20 h-20 sm:w-24 sm:h-24 border-2 border-emerald-500/40 shadow-xl">
-                <AvatarFallback className="bg-emerald-950 text-emerald-300 font-bold text-2xl sm:text-3xl">
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#1F1F1F]">
+              <Avatar className="w-20 h-20 sm:w-28 sm:h-28 border-2 border-[#5B5FC7]/50 shadow-2xl">
+                <AvatarFallback className="bg-[#3D3E66] text-white font-bold text-2xl sm:text-3xl">
                   {view.name.slice(0, 2).toUpperCase()}
                 </AvatarFallback>
               </Avatar>
-              <span className="mt-2 text-xs text-emerald-400 font-medium flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span className="mt-2.5 text-xs text-zinc-300 font-medium flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#5B5FC7] animate-pulse"></span>
                 HD Camera Active
               </span>
             </div>
           )}
         </div>
       ) : (
-        <div className="w-full h-full flex flex-col items-center justify-center p-4 bg-muted/60 dark:bg-slate-900/80">
-          <Avatar className="w-20 h-20 sm:w-24 sm:h-24 border-2 border-muted-foreground/30 shadow-xl">
-            <AvatarFallback className="bg-muted text-muted-foreground font-bold text-2xl sm:text-3xl">
+        <div className="w-full h-full flex flex-col items-center justify-center p-4 bg-[#242424]">
+          <Avatar className="w-20 h-20 sm:w-28 sm:h-28 border border-white/15 shadow-2xl">
+            <AvatarFallback className="bg-[#383838] text-zinc-100 font-bold text-2xl sm:text-3xl">
               {view.name.slice(0, 2).toUpperCase()}
             </AvatarFallback>
           </Avatar>
-          <span className="mt-2 text-xs text-muted-foreground font-medium">Camera đã tắt</span>
+          <span className="mt-2 text-xs text-zinc-400 font-medium">Camera đã tắt</span>
         </div>
       )}
 
       {/* Badges Overlay */}
       <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between pointer-events-none z-10">
-        <div className="flex items-center gap-1.5 bg-background/85 dark:bg-slate-950/80 backdrop-blur-md px-2.5 py-1 rounded-lg text-xs font-medium text-foreground border border-border/80 shadow-sm">
+        <div className="flex items-center gap-1.5 bg-black/65 backdrop-blur-md px-2.5 py-1 rounded-md text-xs font-medium text-white border border-white/10 shadow-sm">
           {view.isHost && (
-            <Badge variant="outline" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 px-1 py-0 text-[10px] font-normal">
+            <Badge variant="outline" className="bg-amber-500/20 text-amber-300 border-amber-400/40 px-1 py-0 text-[10px] font-normal">
               Host
             </Badge>
           )}
@@ -196,10 +196,10 @@ function ParticipantTile({
           {view.isLocal && blurPreset !== "off" && (
             <Badge
               variant="outline"
-              className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 px-1.5 py-0 text-[10px] gap-1 font-medium pointer-events-auto"
+              className="bg-[#5B5FC7]/25 text-[#C5C8FF] border-[#5B5FC7]/50 px-1.5 py-0 text-[10px] gap-1 font-medium pointer-events-auto"
               data-testid="blur-active-badge"
             >
-              <Sparkles className="w-2.5 h-2.5 text-emerald-500" />
+              <Sparkles className="w-2.5 h-2.5 text-[#9CA2FF]" />
               <span>
                 {blurPreset === "slight"
                   ? t("meetings.blur_slight_label", { defaultValue: "Mờ nhẹ" })
@@ -211,18 +211,18 @@ function ParticipantTile({
           )}
         </div>
 
-        <div className="bg-background/85 dark:bg-slate-950/80 backdrop-blur-md p-1.5 rounded-lg border border-border/80 shadow-sm">
+        <div className="bg-black/65 backdrop-blur-md p-1.5 rounded-md border border-white/10 shadow-sm">
           {view.isMuted ? (
-            <MicOff className="w-3.5 h-3.5 text-red-500" />
+            <MicOff className="w-3.5 h-3.5 text-[#F47B7B]" />
           ) : (
-            <Mic className="w-3.5 h-3.5 text-emerald-500" />
+            <Mic className="w-3.5 h-3.5 text-emerald-400" />
           )}
         </div>
       </div>
 
       {/* Speaking indicator label */}
       {view.isSpeaking && (
-        <div className="absolute top-2.5 left-2.5 bg-emerald-500 text-white text-[10px] px-2 py-0.5 rounded-md font-semibold tracking-wide uppercase shadow-sm z-10">
+        <div className="absolute top-2.5 left-2.5 bg-[#5B5FC7] text-white text-[10px] px-2 py-0.5 rounded font-semibold tracking-wide uppercase shadow-sm z-10">
           {t("meetings.speaking", { defaultValue: "Đang nói" })}
         </div>
       )}
@@ -261,10 +261,10 @@ function ScreenShareViewer({
   }, [stream, remoteTrack]);
 
   return (
-    <div className="w-full h-full min-h-[320px] max-h-[720px] bg-slate-950 rounded-2xl overflow-hidden border border-emerald-500/40 shadow-2xl relative flex items-center justify-center" data-testid="screen-share-viewer">
+    <div className="w-full h-full min-h-[320px] max-h-[720px] bg-[#141414] rounded-xl overflow-hidden border border-[#5B5FC7]/40 shadow-2xl relative flex items-center justify-center" data-testid="screen-share-viewer">
       <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-contain" />
-      <div className="absolute top-3 left-3 bg-background/85 backdrop-blur-md px-3 py-1.5 rounded-lg text-xs font-semibold text-emerald-600 dark:text-emerald-400 border border-border shadow-md flex items-center gap-2">
-        <ScreenShare className="w-4 h-4 text-emerald-500 animate-pulse" />
+      <div className="absolute top-3 left-3 bg-black/70 backdrop-blur-md px-3 py-1.5 rounded-md text-xs font-semibold text-[#C5C8FF] border border-white/10 shadow-md flex items-center gap-2">
+        <ScreenShare className="w-4 h-4 text-[#7F85F5] animate-pulse" />
         <span>{t("meetings.screen_share_live", { defaultValue: "Màn hình đang chia sẻ (Live HD)" })}</span>
       </div>
     </div>
@@ -1478,11 +1478,25 @@ export function LiveMeetingRoom({
 
   if (connectionState !== "connected") {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[500px] p-6 text-center bg-card rounded-xl border border-destructive/20 shadow-sm" data-testid={connectionState === "connecting" ? "meeting-connecting" : "meeting-connection-error"}>
-        <div className="w-16 h-16 rounded-full bg-destructive/10 text-destructive flex items-center justify-center mb-4">
-          <PhoneOff className="w-8 h-8" />
-        </div>
-        <h3 className="text-xl font-bold mb-2">
+      <div
+        className="dark flex flex-col items-center justify-center min-h-[560px] h-[calc(100vh-140px)] p-6 text-center bg-[#1F1F1F] text-zinc-100 rounded-xl border border-[#2E2E2E] shadow-2xl relative"
+        data-testid={connectionState === "connecting" ? "meeting-connecting" : "meeting-connection-error"}
+      >
+        {connectionState === "connecting" ? (
+          <div className="relative mb-6 flex items-center justify-center">
+            <span className="absolute w-36 h-36 rounded-full bg-[#5B5FC7]/20 animate-ping" />
+            <Avatar className="w-28 h-28 border-2 border-[#5B5FC7]/60 shadow-2xl relative z-10">
+              <AvatarFallback className="bg-[#3D3E66] text-white text-3xl font-bold">
+                {(meeting?.title || tokenData?.participantName || "TP").slice(0, 2).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+          </div>
+        ) : (
+          <div className="w-20 h-20 rounded-full bg-[#C4314B]/15 text-[#F47B7B] flex items-center justify-center mb-5 border border-[#C4314B]/30">
+            <PhoneOff className="w-9 h-9" />
+          </div>
+        )}
+        <h3 className="text-xl font-semibold mb-2 text-white">
           {connectionState === "connecting"
             ? t("meetings.connecting_room", { defaultValue: "Đang kết nối phòng họp…" })
             : t("meetings.error_cannot_join", { defaultValue: "Không thể tham gia cuộc họp" })}
@@ -1490,15 +1504,15 @@ export function LiveMeetingRoom({
         {recoveryNotice}
         {connectionState !== "connecting" && (
           <>
-            <p className="text-muted-foreground max-w-md mb-6">{errorMessage === "LIVEKIT_UNAVAILABLE"
+            <p className="text-zinc-400 max-w-md mb-6 text-sm">{errorMessage === "LIVEKIT_UNAVAILABLE"
               ? t("meetings.media_unavailable", { defaultValue: "Dịch vụ họp trực tuyến hiện không khả dụng." })
               : errorMessage || t("meetings.connection_lost", { defaultValue: "Kết nối phòng họp đã dừng." })}</p>
-            <Button disabled={Boolean(temporaryRecording) || isRetrying} onClick={() => void handleRetry()} className="mb-2">
+            <Button disabled={Boolean(temporaryRecording) || isRetrying} onClick={() => void handleRetry()} className="mb-3 bg-[#5B5FC7] hover:bg-[#4F52B2] text-white">
               {t("common.retry", { defaultValue: "Thử lại" })}
             </Button>
           </>
         )}
-        <Button disabled={Boolean(temporaryRecording)} onClick={() => void handleLeave()} variant="outline" data-testid="back-to-meetings-btn">
+        <Button disabled={Boolean(temporaryRecording)} onClick={() => void handleLeave()} variant="outline" className="border-white/20 bg-white/5 text-zinc-100 hover:bg-white/10 hover:text-white" data-testid="back-to-meetings-btn">
           {t("meetings.back_to_meetings", { defaultValue: "Quay lại danh sách cuộc họp" })}
         </Button>
       </div>
@@ -1510,36 +1524,38 @@ export function LiveMeetingRoom({
       const publication = participant.getTrackPublication(Track.Source.ScreenShare);
       return Boolean(publication?.isSubscribed && publication.track);
     });
+  const isTwoOrFewerNoScreen = !(isScreenSharing || hasRemoteScreen) && views.length <= 2;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-140px)] min-h-[600px] w-full bg-card text-card-foreground rounded-xl overflow-hidden border border-border shadow-xl relative" data-testid="live-meeting-room">
+    <div className="dark flex flex-col h-[calc(100vh-140px)] min-h-[600px] w-full bg-[#1F1F1F] text-zinc-100 rounded-xl overflow-hidden border border-[#2E2E2E] shadow-2xl relative" data-testid="live-meeting-room">
       {recoveryNotice}
       {roomRef.current && <RemoteAudioRenderer room={roomRef.current} />}
-      {/* 1. Header Bar */}
-      <div className="flex items-center justify-between px-5 py-3.5 bg-card border-b border-border z-20 shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <span className="flex h-3 w-3 relative">
+      {/* 1. MS Teams Top Control Bar (NO overflow-x-auto so blur dropdown is never clipped) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 bg-[#141414] border-b border-[#2E2E2E] z-30 shadow-md relative">
+        {/* Left: status dot, title, timer, recording badges, copy link */}
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="flex h-2.5 w-2.5 relative shrink-0">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500"></span>
             </span>
-            <h2 className="font-semibold text-base sm:text-lg text-foreground truncate max-w-[200px] sm:max-w-md" data-testid="meeting-title">
+            <h2 className="font-semibold text-sm sm:text-base text-white truncate max-w-[160px] sm:max-w-[260px]" data-testid="meeting-title">
               {meeting?.title || tokenData?.meeting?.title || tokenDataRef.current?.meeting?.title || t("meetings.title", { defaultValue: "Cuộc họp trực tuyến" })}
             </h2>
           </div>
-          <Badge variant="outline" className="bg-muted text-foreground border-border text-xs gap-1 font-mono" data-testid="meeting-timer">
+          <Badge variant="outline" className="bg-white/5 text-zinc-200 border-white/10 text-xs gap-1 font-mono shrink-0" data-testid="meeting-timer">
             {formatTime(elapsedSeconds)}
           </Badge>
           {recordingMode === "fallback" && isRecording ? (
             <Badge
               variant="outline"
-              className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40 text-xs gap-1.5 font-medium"
+              className="bg-amber-500/20 text-amber-300 border-amber-500/40 text-xs gap-1.5 font-medium"
               title={t("meetings.recording_fallback_tooltip", {
                 defaultValue: "Ghi hình cục bộ trên trình duyệt — đóng tab sẽ mất dữ liệu chưa tải lên.",
               })}
               data-testid="meeting-fallback-recording-badge"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
               {t("meetings.recording_fallback_badge", { defaultValue: "Đang ghi (chế độ dự phòng)" })}
             </Badge>
           ) : (
@@ -1548,7 +1564,7 @@ export function LiveMeetingRoom({
               meeting?.recordingStatus === "RECORDING") && (
               <Badge
                 variant="outline"
-                className="bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/30 text-xs gap-1 font-medium"
+                className="bg-red-500/15 text-red-400 border-red-500/40 text-xs gap-1 font-medium"
                 data-testid="meeting-recording-badge"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse"></span>
@@ -1559,7 +1575,7 @@ export function LiveMeetingRoom({
           {isUploadingFallback && (
             <Badge
               variant="outline"
-              className="bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/40 text-xs gap-1 font-medium"
+              className="bg-sky-500/20 text-sky-300 border-sky-500/40 text-xs gap-1 font-medium"
               data-testid="meeting-fallback-uploading-badge"
             >
               {t("meetings.recording_uploading_b2", { defaultValue: "Đang tải bản ghi lên B2..." })}
@@ -1568,7 +1584,7 @@ export function LiveMeetingRoom({
           {meeting?.recordingStatus === "PROCESSING" && (
             <Badge
               variant="outline"
-              className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 text-xs gap-1 font-medium"
+              className="bg-amber-500/15 text-amber-300 border-amber-500/40 text-xs gap-1 font-medium"
               data-testid="meeting-recording-processing-badge"
             >
               {t("meetings.recording_processing", { defaultValue: "Đang xử lý bản ghi..." })}
@@ -1577,7 +1593,7 @@ export function LiveMeetingRoom({
           {meeting?.backupStorageUsed && (
             <Badge
               variant="outline"
-              className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40 text-xs gap-1 font-medium"
+              className="bg-amber-500/20 text-amber-300 border-amber-500/40 text-xs gap-1 font-medium"
               data-testid="meeting-backup-storage-badge"
             >
               {t("meetings.recording_backup_short", {
@@ -1585,60 +1601,286 @@ export function LiveMeetingRoom({
               })}
             </Badge>
           )}
-        </div>
-
-        <div className="flex items-center gap-2">
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="ghost"
             onClick={copyInviteLink}
-            className="border-border hover:bg-accent text-xs gap-1.5"
+            className="h-8 px-2 text-zinc-300 hover:text-white hover:bg-white/10 text-xs gap-1"
             data-testid="copy-meeting-link-btn"
           >
-            {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-            <span className="hidden sm:inline">{copiedLink ? t("meetings.copied", { defaultValue: "Đã chép" }) : t("meetings.copy_link", { defaultValue: "Sao chép link" })}</span>
+            {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+            <span className="hidden xl:inline">{copiedLink ? t("meetings.copied", { defaultValue: "Đã chép" }) : t("meetings.copy_link", { defaultValue: "Sao chép link" })}</span>
           </Button>
+        </div>
+
+        {/* Right: MS Teams icon-above-label control bar + prominent red Leave button */}
+        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
+          {/* Chat */}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setIsChatOpen(!isChatOpen);
+              if (!isChatOpen) {
+                setIsParticipantsOpen(false);
+                setIsScriptOpen(false);
+              }
+            }}
+            className={`relative h-12 px-2.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+              isChatOpen ? "bg-[#5B5FC7]/25 text-[#C5C8FF]" : "text-zinc-200 hover:bg-white/10"
+            }`}
+            data-testid="toggle-in-meeting-chat-btn"
+          >
+            <MessageSquare className="w-4 h-4" />
+            <span className="hidden sm:inline">{t("meetings.chat", { defaultValue: "Chat" })}</span>
+            {messages.length > 0 && !isChatOpen && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#5B5FC7]" />
+            )}
+          </Button>
+
+          {/* People */}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setIsParticipantsOpen(!isParticipantsOpen);
+              if (!isParticipantsOpen) {
+                setIsChatOpen(false);
+                setIsScriptOpen(false);
+              }
+            }}
+            className={`h-12 px-2.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+              isParticipantsOpen ? "bg-[#5B5FC7]/25 text-[#C5C8FF]" : "text-zinc-200 hover:bg-white/10"
+            }`}
+            data-testid="toggle-participants-drawer-btn"
+          >
+            <Users className="w-4 h-4" />
+            <span className="hidden sm:inline">{t("meetings.people_short", { defaultValue: "Mọi người" })} ({views.length})</span>
+          </Button>
+
+          {/* Script */}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setIsScriptOpen(!isScriptOpen);
+              if (!isScriptOpen) {
+                setIsParticipantsOpen(false);
+                setIsChatOpen(false);
+              }
+            }}
+            className={`h-12 px-2.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+              isScriptOpen ? "bg-[#5B5FC7]/25 text-[#C5C8FF]" : "text-zinc-200 hover:bg-white/10"
+            }`}
+            data-testid="toggle-script-drawer-btn"
+          >
+            <ScrollText className="w-4 h-4" />
+            <span className="hidden sm:inline">{t("meetings.script_btn", { defaultValue: "Kịch bản" })}{scriptEntries.length > 0 ? ` (${scriptEntries.length})` : ""}</span>
+          </Button>
+
+          {/* Live CC + VI/EN */}
+          <div className="flex items-center">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={handleToggleCaptions}
+              className={`h-12 px-2 rounded-l-lg rounded-r-none flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+                captionsEnabled ? "bg-[#5B5FC7]/30 text-white" : "text-zinc-200 hover:bg-white/10"
+              }`}
+              title={t("meetings.toggle_cc_title", { defaultValue: "Bật/tắt phụ đề trực tiếp (Live CC VI/EN)" })}
+              data-testid="toggle-cc-btn"
+            >
+              <Captions className="w-4 h-4" />
+              <span className="hidden sm:inline">CC</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => handleChangeSpeechLang(speechLang === "vi-VN" ? "en-US" : "vi-VN")}
+              className={`h-12 px-1.5 rounded-r-lg rounded-l-none text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 ${
+                captionsEnabled ? "bg-[#5B5FC7]/40 text-white" : "text-zinc-300 hover:bg-white/10"
+              }`}
+              title={t("meetings.switch_cc_language", { defaultValue: "Đổi ngôn ngữ thoại: Tiếng Việt / English" })}
+              data-testid="toggle-cc-lang-btn"
+            >
+              <Languages className="w-3.5 h-3.5" />
+              <span>{speechLang === "vi-VN" ? "VI" : "EN"}</span>
+            </Button>
+          </div>
+
+          <div className="h-7 w-px bg-white/15 mx-0.5 hidden sm:block" aria-hidden="true" />
+
+          {/* Camera + Blur Split Control (menu opens downward) */}
+          <div className="relative flex items-center">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={toggleCam}
+              className={`h-12 px-2.5 rounded-l-lg rounded-r-none flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+                isCamOn ? "text-white hover:bg-white/10" : "bg-[#C4314B]/20 text-[#F47B7B] hover:bg-[#C4314B]/30"
+              }`}
+              data-testid="toggle-cam-btn"
+            >
+              {isCamOn ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
+              <span className="hidden sm:inline">{t("meetings.camera_short", { defaultValue: "Camera" })}</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={toggleBlur}
+              className={`h-12 px-1.5 rounded-none flex flex-col items-center justify-center gap-0.5 text-[10px] ${
+                blurPreset !== "off" ? "bg-[#5B5FC7]/30 text-[#C5C8FF]" : "text-zinc-300 hover:bg-white/10"
+              }`}
+              title={blurPreset !== "off" ? t("meetings.blur_active", { defaultValue: "Đang bật làm mờ nền" }) : t("meetings.background_blur", { defaultValue: "Làm mờ nền" })}
+              data-testid="toggle-blur-btn"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">{t("meetings.blur_short", { defaultValue: "Mờ" })}</span>
+            </Button>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              onClick={() => setIsBlurMenuOpen(!isBlurMenuOpen)}
+              className="h-12 w-6 rounded-r-lg rounded-l-none text-zinc-400 hover:text-white hover:bg-white/10"
+              title={t("meetings.blur_settings", { defaultValue: "Tùy chọn độ mờ" })}
+              data-testid="blur-menu-trigger-btn"
+            >
+              <ChevronUp className={`w-3.5 h-3.5 transition-transform duration-200 ${isBlurMenuOpen ? "rotate-0" : "rotate-180"}`} />
+            </Button>
+
+            {isBlurMenuOpen && (
+              <div
+                className="absolute top-full right-0 mt-2 w-52 bg-[#242424] border border-white/15 rounded-xl p-1.5 shadow-2xl z-50 space-y-1"
+                data-testid="blur-preset-menu"
+              >
+                <div className="px-2.5 py-1 text-[11px] font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/10 mb-1">
+                  {t("meetings.blur_settings_title", { defaultValue: "Mức độ làm mờ nền" })}
+                </div>
+                {BLUR_PRESETS.map((p) => {
+                  const isSelected = blurPreset === p.key;
+                  return (
+                    <button
+                      key={p.key}
+                      type="button"
+                      onClick={() => applyBlurPreset(p.key)}
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs rounded-lg transition-colors text-left ${
+                        isSelected
+                          ? "bg-[#5B5FC7] text-white font-medium"
+                          : "hover:bg-white/10 text-zinc-200"
+                      }`}
+                      data-testid={`blur-preset-option-${p.key}`}
+                    >
+                      <span>{t(p.labelKey, { defaultValue: p.fallbackLabel })}</span>
+                      {isSelected && <Check className="w-3.5 h-3.5 ml-2 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Mic */}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={toggleMic}
+            className={`h-12 px-2.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+              isMicOn ? "text-white hover:bg-white/10" : "bg-[#C4314B]/20 text-[#F47B7B] hover:bg-[#C4314B]/30"
+            }`}
+            data-testid="toggle-mic-btn"
+          >
+            {isMicOn ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
+            <span className="hidden sm:inline">{t("meetings.mic_short", { defaultValue: "Mic" })}</span>
+          </Button>
+
+          {/* Share */}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={toggleScreenShare}
+            className={`h-12 px-2.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+              isScreenSharing ? "bg-[#5B5FC7] text-white hover:bg-[#4F52B2]" : "text-zinc-200 hover:bg-white/10"
+            }`}
+            data-testid="toggle-screen-share-btn"
+          >
+            <ScreenShare className="w-4 h-4" />
+            <span className="hidden sm:inline">{t("meetings.share_short", { defaultValue: "Chia sẻ" })}</span>
+          </Button>
+
+          {/* Record (Host only) */}
+          {tokenData?.isHost && (
+            <Button
+              type="button"
+              size="sm"
+              disabled={isRecordingBusy || isUploadingFallback || meeting?.recordingStatus === "PROCESSING"}
+              variant="ghost"
+              onClick={handleToggleCloudRecording}
+              className={`h-12 px-2.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+                isRecording
+                  ? "bg-red-600/90 text-white hover:bg-red-600 animate-pulse"
+                  : "text-zinc-200 hover:bg-white/10"
+              }`}
+              title={isRecording ? t("meetings.stop_record", { defaultValue: "Dừng ghi" }) : t("meetings.record", { defaultValue: "Ghi hình đám mây" })}
+              data-testid="toggle-recording-btn"
+            >
+              <Disc className={`w-4 h-4 ${isRecording ? "text-white" : "text-red-400"}`} />
+              <span className="hidden sm:inline">
+                {isRecordingBusy || isUploadingFallback
+                  ? t("meetings.recording_busy_short", { defaultValue: "Xử lý..." })
+                  : isRecording
+                  ? t("meetings.stop_record", { defaultValue: "Dừng ghi" })
+                  : t("meetings.record_short", { defaultValue: "Ghi" })}
+              </span>
+            </Button>
+          )}
 
           {tokenData?.isHost && (
             <Button
               type="button"
               size="sm"
-              variant="destructive"
+              variant="ghost"
               onClick={handleEndMeeting}
-              className="bg-destructive hover:bg-destructive/90 text-destructive-foreground text-xs gap-1 font-medium"
+              className="h-10 px-2.5 rounded-lg text-xs text-red-300 hover:text-white hover:bg-[#C4314B]/40 border border-[#C4314B]/40 gap-1"
               data-testid="end-meeting-btn"
             >
               <PhoneOff className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t("meetings.end_meeting_for_all", { defaultValue: "Kết thúc tất cả" })}</span>
+              <span className="hidden md:inline">{t("meetings.end_meeting_for_all", { defaultValue: "Kết thúc tất cả" })}</span>
             </Button>
           )}
 
+          {/* Prominent MS Teams Red Leave Button */}
           <Button
             type="button"
             size="sm"
-            variant="outline"
             onClick={handleLeave}
-            className="border-border hover:bg-destructive/10 hover:text-destructive text-xs gap-1"
+            className="h-10 px-3.5 rounded-lg bg-[#C4314B] hover:bg-[#A6273E] text-white text-xs font-semibold gap-1.5 shadow-sm"
             data-testid="leave-meeting-btn"
           >
-            <PhoneOff className="w-3.5 h-3.5 text-destructive" />
+            <PhoneOff className="w-4 h-4" />
             <span>{t("meetings.leave_room", { defaultValue: "Rời phòng" })}</span>
           </Button>
         </div>
       </div>
 
-      {/* 2. Main Area: Video Grid & Side Drawers */}
-      <div className="flex flex-1 overflow-hidden relative">
-        {/* Center Stage: Screen Share Spotlight OR Camera Grid */}
+      {/* 2. Main Area: Immersive Dark #1F1F1F Video Stage & Dark Side Drawers */}
+      <div className="flex flex-1 overflow-hidden relative bg-[#1F1F1F]">
         {isScreenSharing || hasRemoteScreen ? (
-          <div className="flex-1 p-3 sm:p-4 overflow-hidden flex flex-col gap-3 bg-muted/40">
-            {/* Screen Share Stage (Spotlight) */}
+          <div className="flex-1 p-3 sm:p-4 overflow-hidden flex flex-col gap-3 bg-[#1F1F1F]">
             <div className="flex-1 w-full min-h-0 relative">
               <ScreenShareViewer room={roomRef.current} stream={screenStream} />
             </div>
 
-            {/* Filmstrip at the bottom */}
             <div className="h-28 sm:h-32 flex gap-3 overflow-x-auto justify-center items-center py-1 shrink-0 px-2" data-testid="screen-share-filmstrip">
               {views.map((v) => (
                 <div key={v.identity} className="h-full aspect-video shrink-0 max-w-[200px]">
@@ -1653,28 +1895,58 @@ export function LiveMeetingRoom({
             </div>
           </div>
         ) : (
-          <div className="flex-1 p-3 sm:p-5 overflow-y-auto flex flex-col items-center justify-center bg-muted/40">
+          <div className="flex-1 p-3 sm:p-5 overflow-hidden flex flex-col items-center justify-center bg-[#1F1F1F] relative">
+            {/* Single flat video-grid parent so moving 2 -> 3 participants NEVER remounts <video> */}
             <div
-              className={`w-full h-full max-h-[750px] grid gap-3 sm:gap-4 items-center justify-center ${
-                views.length <= 1
-                  ? "grid-cols-1 max-w-4xl"
-                  : views.length === 2
-                  ? "grid-cols-1 md:grid-cols-2 max-w-5xl"
-                  : views.length <= 4
-                  ? "grid-cols-1 sm:grid-cols-2 max-w-5xl"
-                  : "grid-cols-2 lg:grid-cols-3 max-w-6xl"
-              }`}
+              className={
+                isTwoOrFewerNoScreen
+                  ? "relative w-full h-full flex items-center justify-center"
+                  : `w-full h-full max-h-[750px] grid gap-3 sm:gap-4 items-center justify-center ${
+                      views.length <= 4
+                        ? "grid-cols-1 sm:grid-cols-2 max-w-5xl"
+                        : "grid-cols-2 lg:grid-cols-3 max-w-6xl"
+                    }`
+              }
               data-testid="video-grid"
             >
-              {views.map((v) => (
-                <ParticipantTile
-                  key={v.identity}
-                  view={v}
-                  room={roomRef.current}
-                  blurStream={blurStream}
-                  blurPreset={blurPreset}
-                />
-              ))}
+              {isTwoOrFewerNoScreen && views.length === 1 && (
+                <div className="flex flex-col items-center justify-center text-center pointer-events-none select-none pb-8">
+                  <div className="w-24 h-24 rounded-full bg-[#2B2B2B] border border-white/10 flex items-center justify-center mb-3 shadow-xl">
+                    <Users className="w-10 h-10 text-zinc-400" />
+                  </div>
+                  <p className="text-sm font-medium text-zinc-300">
+                    {t("meetings.waiting_for_others", {
+                      defaultValue: "Đang chờ người khác tham gia...",
+                    })}
+                  </p>
+                </div>
+              )}
+
+              {views.map((v) => {
+                const isPipLocal = isTwoOrFewerNoScreen && v.isLocal;
+                const isCenteredRemote = isTwoOrFewerNoScreen && !v.isLocal;
+                const wrapperClass = isPipLocal
+                  ? `absolute right-4 w-44 sm:w-56 aspect-video z-20 rounded-xl shadow-2xl border border-white/15 bg-[#141414] transition-all duration-200 ${
+                      captionsEnabled ? "bottom-28" : "bottom-4"
+                    }`
+                  : isCenteredRemote
+                    ? "w-full max-w-4xl max-h-full flex items-center justify-center"
+                    : "w-full";
+                return (
+                  <div
+                    key={v.identity}
+                    className={wrapperClass}
+                    data-testid={isPipLocal ? "local-pip-tile" : undefined}
+                  >
+                    <ParticipantTile
+                      view={v}
+                      room={roomRef.current}
+                      blurStream={blurStream}
+                      blurPreset={blurPreset}
+                    />
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -1980,274 +2252,6 @@ export function LiveMeetingRoom({
             </div>
           </div>
         )}
-      </div>
-
-      {/* 3. Floating Bottom Toolbar */}
-      <div className="p-3 bg-card border-t border-border flex flex-wrap items-center justify-center gap-2 sm:gap-3 z-20 shadow-md">
-        {/* Mic Toggle */}
-        <Button
-          type="button"
-          size="sm"
-          variant={isMicOn ? "outline" : "destructive"}
-          onClick={toggleMic}
-          className={`h-10 px-3 sm:px-4 rounded-xl gap-2 font-medium transition-all ${
-            isMicOn
-              ? "border-border bg-background hover:bg-accent text-foreground"
-              : "bg-destructive hover:bg-destructive/90 text-destructive-foreground shadow-sm"
-          }`}
-          data-testid="toggle-mic-btn"
-        >
-          {isMicOn ? <Mic className="w-4 h-4 text-emerald-500" /> : <MicOff className="w-4 h-4" />}
-          <span className="hidden sm:inline text-xs">{isMicOn ? t("meetings.mic_off", { defaultValue: "Tắt mic" }) : t("meetings.mic_on", { defaultValue: "Bật mic" })}</span>
-        </Button>
-
-        {/* Cam Toggle */}
-        <Button
-          type="button"
-          size="sm"
-          variant={isCamOn ? "outline" : "destructive"}
-          onClick={toggleCam}
-          className={`h-10 px-3 sm:px-4 rounded-xl gap-2 font-medium transition-all ${
-            isCamOn
-              ? "border-border bg-background hover:bg-accent text-foreground"
-              : "bg-destructive hover:bg-destructive/90 text-destructive-foreground shadow-sm"
-          }`}
-          data-testid="toggle-cam-btn"
-        >
-          {isCamOn ? <Video className="w-4 h-4 text-emerald-500" /> : <VideoOff className="w-4 h-4" />}
-          <span className="hidden sm:inline text-xs">{isCamOn ? t("meetings.cam_off", { defaultValue: "Tắt camera" }) : t("meetings.cam_on", { defaultValue: "Bật camera" })}</span>
-        </Button>
-
-        {/* Background Blur Toggle & Preset Menu */}
-        <div className="relative">
-          <div className="flex items-center">
-            <Button
-              type="button"
-              size="sm"
-              variant={blurPreset !== "off" ? "default" : "outline"}
-              onClick={toggleBlur}
-              className={`h-10 px-3 sm:px-3.5 rounded-l-xl rounded-r-none gap-2 font-medium transition-all ${
-                blurPreset !== "off"
-                  ? "bg-emerald-600 text-white hover:bg-emerald-500 shadow-sm border border-emerald-500"
-                  : "border-border bg-background hover:bg-accent text-foreground border-r-0"
-              }`}
-              title={blurPreset !== "off" ? t("meetings.blur_active", { defaultValue: "Đang bật làm mờ nền" }) : t("meetings.background_blur", { defaultValue: "Làm mờ nền" })}
-              data-testid="toggle-blur-btn"
-            >
-              <Sparkles className={`w-4 h-4 ${blurPreset !== "off" ? "text-white animate-pulse" : "text-emerald-500"}`} />
-              <span className="hidden sm:inline text-xs">
-                {blurPreset === "off"
-                  ? t("meetings.background_blur", { defaultValue: "Mờ nền" })
-                  : blurPreset === "slight"
-                  ? t("meetings.blur_slight_label", { defaultValue: "Mờ nhẹ" })
-                  : blurPreset === "deep"
-                  ? t("meetings.blur_deep_label", { defaultValue: "Mờ sâu" })
-                  : t("meetings.blur_standard_label", { defaultValue: "Chuẩn" })}
-              </span>
-            </Button>
-            <Button
-              type="button"
-              size="icon"
-              variant={blurPreset !== "off" ? "default" : "outline"}
-              onClick={() => setIsBlurMenuOpen(!isBlurMenuOpen)}
-              className={`h-10 w-8 rounded-r-xl rounded-l-none transition-all ${
-                blurPreset !== "off"
-                  ? "bg-emerald-600 text-white hover:bg-emerald-500 border border-emerald-500 border-l-emerald-400"
-                  : "border-border bg-background hover:bg-accent text-foreground"
-              }`}
-              title={t("meetings.blur_settings", { defaultValue: "Tùy chọn độ mờ" })}
-              data-testid="blur-menu-trigger-btn"
-            >
-              <ChevronUp className={`w-3.5 h-3.5 transition-transform duration-200 ${isBlurMenuOpen ? "rotate-180" : ""}`} />
-            </Button>
-          </div>
-
-          {/* Preset Popup Menu */}
-          {isBlurMenuOpen && (
-            <div
-              className="absolute bottom-12 left-0 w-52 bg-card/95 backdrop-blur-md border border-border rounded-xl p-1.5 shadow-2xl z-30 space-y-1 animate-in fade-in slide-in-from-bottom-2 duration-150"
-              data-testid="blur-preset-menu"
-            >
-              <div className="px-2.5 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider border-b border-border/60 mb-1">
-                {t("meetings.blur_settings_title", { defaultValue: "Mức độ làm mờ nền" })}
-              </div>
-              {BLUR_PRESETS.map((p) => {
-                const isSelected = blurPreset === p.key;
-                return (
-                  <button
-                    key={p.key}
-                    type="button"
-                    onClick={() => applyBlurPreset(p.key)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs rounded-lg transition-colors text-left ${
-                      isSelected
-                        ? "bg-primary text-primary-foreground font-medium"
-                        : "hover:bg-accent text-foreground"
-                    }`}
-                    data-testid={`blur-preset-option-${p.key}`}
-                  >
-                    <span>{t(p.labelKey, { defaultValue: p.fallbackLabel })}</span>
-                    {isSelected && <Check className="w-3.5 h-3.5 ml-2 shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Screen Share */}
-        <Button
-          type="button"
-          size="sm"
-          variant={isScreenSharing ? "default" : "outline"}
-          onClick={toggleScreenShare}
-          className={`h-10 px-3 sm:px-4 rounded-xl gap-2 font-medium transition-all ${
-            isScreenSharing
-              ? "bg-emerald-600 text-white hover:bg-emerald-500 shadow-sm"
-              : "border-border bg-background hover:bg-accent text-foreground"
-          }`}
-          data-testid="toggle-screen-share-btn"
-        >
-          <ScreenShare className="w-4 h-4" />
-          <span className="hidden sm:inline text-xs">{isScreenSharing ? t("meetings.stop_share", { defaultValue: "Dừng chia sẻ" }) : t("meetings.share_screen", { defaultValue: "Chia sẻ màn hình" })}</span>
-        </Button>
-
-        {/* Cloud Egress Recording Toggle (Host / Project Manager only) */}
-        {tokenData?.isHost && (
-          <Button
-            type="button"
-            size="sm"
-            disabled={isRecordingBusy || isUploadingFallback || meeting?.recordingStatus === "PROCESSING"}
-            variant={isRecording ? "destructive" : "outline"}
-            onClick={handleToggleCloudRecording}
-            className={`h-10 px-3 sm:px-4 rounded-xl gap-2 font-medium transition-all ${
-              isRecording
-                ? "bg-red-600 text-white hover:bg-red-500 shadow-sm animate-pulse"
-                : "border-border bg-background hover:bg-accent text-foreground"
-            }`}
-            title={isRecording ? t("meetings.stop_record", { defaultValue: "Dừng ghi" }) : t("meetings.record", { defaultValue: "Ghi hình đám mây" })}
-            data-testid="toggle-recording-btn"
-          >
-            <Disc className={`w-4 h-4 ${isRecording ? "text-white" : "text-red-500"}`} />
-            <span className="hidden sm:inline text-xs">
-              {isRecordingBusy || isUploadingFallback
-                ? t("meetings.recording_busy", { defaultValue: "Đang xử lý..." })
-                : isRecording
-                ? t("meetings.stop_record", { defaultValue: "Dừng ghi" })
-                : t("meetings.record", { defaultValue: "Ghi hình" })}
-            </span>
-          </Button>
-        )}
-
-        {/* Live Closed Captions (CC) + Language Pill */}
-        <div className="flex items-center">
-          <Button
-            type="button"
-            size="sm"
-            variant={captionsEnabled ? "default" : "outline"}
-            onClick={handleToggleCaptions}
-            className={`h-10 px-3 rounded-l-xl rounded-r-none gap-1.5 font-medium transition-all ${
-              captionsEnabled
-                ? "bg-emerald-600 text-white hover:bg-emerald-500 shadow-sm border border-emerald-500"
-                : "border-border bg-background hover:bg-accent text-foreground border-r-0"
-            }`}
-            title={t("meetings.toggle_cc_title", { defaultValue: "Bật/tắt phụ đề trực tiếp (Live CC VI/EN)" })}
-            data-testid="toggle-cc-btn"
-          >
-            <Captions className="w-4 h-4" />
-            <span className="hidden sm:inline text-xs">CC</span>
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={captionsEnabled ? "default" : "outline"}
-            onClick={() => handleChangeSpeechLang(speechLang === "vi-VN" ? "en-US" : "vi-VN")}
-            className={`h-10 px-2 rounded-r-xl rounded-l-none text-[11px] font-bold gap-1 transition-all ${
-              captionsEnabled
-                ? "bg-emerald-700 text-white hover:bg-emerald-600 border border-emerald-500 border-l-emerald-400"
-                : "border-border bg-background hover:bg-accent text-foreground"
-            }`}
-            title={t("meetings.switch_cc_language", { defaultValue: "Đổi ngôn ngữ thoại: Tiếng Việt / English" })}
-            data-testid="toggle-cc-lang-btn"
-          >
-            <Languages className="w-3.5 h-3.5" />
-            <span>{speechLang === "vi-VN" ? "VI" : "EN"}</span>
-          </Button>
-        </div>
-
-        {/* Script / Transcript Drawer Toggle */}
-        <Button
-          type="button"
-          size="sm"
-          variant={isScriptOpen ? "secondary" : "outline"}
-          onClick={() => {
-            setIsScriptOpen(!isScriptOpen);
-            if (!isScriptOpen) {
-              setIsParticipantsOpen(false);
-              setIsChatOpen(false);
-            }
-          }}
-          className={`h-10 px-3 sm:px-3.5 rounded-xl gap-1.5 font-medium transition-all ${
-            isScriptOpen
-              ? "bg-accent text-accent-foreground border-border"
-              : "border-border bg-background hover:bg-accent text-foreground"
-          }`}
-          data-testid="toggle-script-drawer-btn"
-        >
-          <ScrollText className="w-4 h-4" />
-          <span className="hidden sm:inline text-xs">
-            {t("meetings.script_btn", { defaultValue: "Kịch bản" })}
-            {scriptEntries.length > 0 ? ` (${scriptEntries.length})` : ""}
-          </span>
-        </Button>
-
-        {/* Participants Drawer Toggle */}
-        <Button
-          type="button"
-          size="sm"
-          variant={isParticipantsOpen ? "secondary" : "outline"}
-          onClick={() => {
-            setIsParticipantsOpen(!isParticipantsOpen);
-            if (!isParticipantsOpen) {
-              setIsChatOpen(false);
-              setIsScriptOpen(false);
-            }
-          }}
-          className={`h-10 px-3 sm:px-4 rounded-xl gap-2 font-medium transition-all ${
-            isParticipantsOpen
-              ? "bg-accent text-accent-foreground border-border"
-              : "border-border bg-background hover:bg-accent text-foreground"
-          }`}
-          data-testid="toggle-participants-drawer-btn"
-        >
-          <Users className="w-4 h-4" />
-          <span className="hidden sm:inline text-xs">{t("meetings.participants", { defaultValue: "Thành viên" })} ({views.length})</span>
-        </Button>
-
-        {/* Chat Drawer Toggle */}
-        <Button
-          type="button"
-          size="sm"
-          variant={isChatOpen ? "secondary" : "outline"}
-          onClick={() => {
-            setIsChatOpen(!isChatOpen);
-            if (!isChatOpen) {
-              setIsParticipantsOpen(false);
-              setIsScriptOpen(false);
-            }
-          }}
-          className={`h-10 px-3 sm:px-4 rounded-xl gap-2 font-medium transition-all ${
-            isChatOpen
-              ? "bg-accent text-accent-foreground border-border"
-              : "border-border bg-background hover:bg-accent text-foreground"
-          }`}
-          data-testid="toggle-in-meeting-chat-btn"
-        >
-          <MessageSquare className="w-4 h-4" />
-          <span className="hidden sm:inline text-xs">{t("meetings.chat", { defaultValue: "Trò chuyện" })}</span>
-          {messages.length > 0 && !isChatOpen && (
-            <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-          )}
-        </Button>
       </div>
     </div>
   );
