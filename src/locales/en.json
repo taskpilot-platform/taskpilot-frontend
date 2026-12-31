@@ -1121,7 +1121,19 @@
     "demo_badge": "Local Demo",
     "demo_status_notice": "Local browser demo only — not sent over STOMP or delivered to teammates",
     "demo_modal_notice": "Local browser demo only. Groups and messages are stored only in this browser for your current account and are not delivered to teammates.",
-    "user_required_error": "Authenticated user session required."
+    "user_required_error": "Authenticated user session required.",
+    "filter_unread": "Unread",
+    "filter_chats": "Chats",
+    "tab_shared": "Shared",
+    "teams_and_channels": "Teams and channels",
+    "chats_section": "Chats",
+    "search_in_chat_placeholder": "Find in chat...",
+    "search_loaded_hint": "Filtering across {{count}} loaded messages",
+    "search_no_matches": "No matching messages",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "type_a_message": "Type a message...",
+    "reconnecting": "Reconnecting..."
   },
   "landing": {
     "nav": {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useParams, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -6,12 +6,16 @@ import {
   Search,
   FolderKanban,
   Hash,
-  ArrowRight,
   Plus,
   Users,
   Video,
   Calendar,
   FileText,
+  SquarePen,
+  ChevronDown,
+  ChevronRight,
+  PanelLeft,
+  X,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -31,6 +35,7 @@ import { TeamRoomChatView } from "@/components/chat/TeamRoomChatView";
 import { CreateTeamRoomModal } from "@/components/chat/CreateTeamRoomModal";
 import { ProjectFilesTab } from "@/components/files/ProjectFilesTab";
 import { ProjectMeetingsTab } from "@/components/meetings/ProjectMeetingsTab";
+import { formatSidebarTime } from "@/components/chat/messageGrouping";
 import { projectService } from "@/services/project.service";
 import { profileService } from "@/services/profile.service";
 import { teamChatService } from "@/services/team-chat.service";
@@ -47,7 +52,7 @@ import type { UserProfile } from "@/types/user";
 
 type ConversationType = "PROJECT" | "GROUP" | "TEAM_ROOM";
 type ChatViewTab = "chat" | "files" | "meetings";
-type FilterType = "ALL" | "CHANNELS" | "GROUPS";
+type FilterType = "ALL" | "UNREAD" | "CHANNELS" | "CHATS";
 
 export default function GlobalChatPage() {
   const { t } = useTranslation();
@@ -80,9 +85,15 @@ export default function GlobalChatPage() {
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ChatViewTab>("chat");
 
-  // Filters & Modals
+  // Filters, Sections, In-chat Search & Modals
   const [searchQuery, setSearchQuery] = useState("");
   const [filterType, setFilterType] = useState<FilterType>("ALL");
+  const [chatsExpanded, setChatsExpanded] = useState(true);
+  const [channelsExpanded, setChannelsExpanded] = useState(true);
+  const [inChatSearchOpen, setInChatSearchOpen] = useState(false);
+  const [inChatSearchQuery, setInChatSearchQuery] = useState("");
+  const inChatSearchInputRef = useRef<HTMLInputElement>(null);
+
   const [isLoading, setIsLoading] = useState(true);
   const [isMobileChannelListOpen, setIsMobileChannelListOpen] = useState(false);
   const [isCreateGroupOpen, setIsCreateGroupOpen] = useState(false);
@@ -94,6 +105,18 @@ export default function GlobalChatPage() {
     : accessToken
       ? "tok"
       : "anon";
+
+  // Clear in-chat search whenever switching conversations
+  useEffect(() => {
+    setInChatSearchOpen(false);
+    setInChatSearchQuery("");
+  }, [activeType, selectedProjectId, selectedTeamRoomId, selectedGroupId]);
+
+  useEffect(() => {
+    if (inChatSearchOpen) {
+      setTimeout(() => inChatSearchInputRef.current?.focus(), 0);
+    }
+  }, [inChatSearchOpen]);
 
   // Clear transient state immediately on logout/session termination
   useEffect(() => {
@@ -114,6 +137,8 @@ export default function GlobalChatPage() {
       setSelectedTeamRoomId(null);
       setSelectedGroupId(null);
       setSearchQuery("");
+      setInChatSearchOpen(false);
+      setInChatSearchQuery("");
       setIsCreateGroupOpen(false);
       setIsCreateTeamRoomOpen(false);
       setIsMembersModalOpen(false);
@@ -286,7 +311,7 @@ export default function GlobalChatPage() {
     customChatEnabled,
   ]);
 
-  // Sync selection
+  // Selection handlers
   const handleSelectProject = (id: number) => {
     setActiveType("PROJECT");
     setSelectedProjectId(id);
@@ -365,79 +390,144 @@ export default function GlobalChatPage() {
       ? customGroups.find((g) => g.id === selectedGroupId) || null
       : null;
 
-  // Filtering
-  const filteredProjects = projects.filter((p) =>
-    p.name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  // Filtering & sorting
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const isSearching = normalizedSearch.length > 0;
 
-  const filteredTeamRooms = teamRooms.filter((r) =>
-    r.name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const sortedTeamRooms = useMemo(() => {
+    return teamRooms.slice().sort((a, b) => {
+      const aMs = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
+      const bMs = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
+      if (Number.isFinite(bMs) && Number.isFinite(aMs) && bMs !== aMs) {
+        return bMs - aMs;
+      }
+      return 0;
+    });
+  }, [teamRooms]);
+
+  const filteredTeamRooms = sortedTeamRooms.filter((r) => {
+    if (isSearching && !r.name.toLowerCase().includes(normalizedSearch)) {
+      return false;
+    }
+    if (filterType === "UNREAD") {
+      const isActiveRoom = activeType === "TEAM_ROOM" && selectedTeamRoomId === r.id;
+      return (r.unreadCount ?? 0) > 0 || isActiveRoom;
+    }
+    return true;
+  });
 
   const filteredGroups = customChatEnabled
-    ? customGroups.filter((g) =>
-        g.name.toLowerCase().includes(searchQuery.toLowerCase())
-      )
+    ? customGroups.filter((g) => {
+        if (filterType === "UNREAD") return false;
+        return !isSearching || g.name.toLowerCase().includes(normalizedSearch);
+      })
     : [];
+
+  const filteredProjects = projects.filter((p) => {
+    if (filterType === "UNREAD") return false;
+    return !isSearching || p.name.toLowerCase().includes(normalizedSearch);
+  });
+
+  const showChatsSection =
+    (filterType === "ALL" || filterType === "CHATS" || filterType === "UNREAD") &&
+    (teamRooms.length > 0 || customChatEnabled || filterType === "CHATS" || filterType === "UNREAD");
+
+  const showChannelsSection =
+    filterType === "ALL" || filterType === "CHANNELS";
+
+  const isChatsOpen = isSearching || chatsExpanded;
+  const isChannelsOpen = isSearching || channelsExpanded;
+
+  const activeTitle =
+    activeType === "PROJECT"
+      ? selectedProject?.name
+      : activeType === "TEAM_ROOM"
+        ? selectedTeamRoom?.name
+        : selectedGroup?.name;
 
   if (isLoading) {
     return (
-      <div className="p-3 sm:p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col flex-1 h-[calc(100vh-56px)] md:h-screen min-h-0" data-testid="global-chat-loading">
-        <div className="flex flex-1 rounded-2xl border border-border/80 bg-card/75 backdrop-blur-md shadow-sm overflow-hidden animate-pulse">
-          <div className="w-80 border-r border-border p-4 space-y-4 shrink-0">
-            <div className="h-9 bg-muted rounded-md" />
-            <div className="space-y-2">
-              {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="h-12 bg-muted/60 rounded-lg" />
-              ))}
-            </div>
+      <div
+        className="h-[calc(100vh-56px)] md:h-screen w-full flex overflow-hidden bg-background animate-pulse"
+        data-testid="global-chat-loading"
+      >
+        <div className="hidden md:flex md:w-[300px] lg:w-[320px] flex-col border-r border-border/60 bg-[#F5F5F5] dark:bg-[#1F1F1F] p-4 space-y-4 shrink-0">
+          <div className="h-6 w-20 bg-muted rounded" />
+          <div className="h-8 bg-muted rounded-md" />
+          <div className="flex gap-1.5">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-6 w-14 bg-muted rounded-full" />
+            ))}
           </div>
-          <div className="flex-1 flex flex-col p-6 space-y-4">
-            <div className="h-8 w-48 bg-muted rounded" />
-            <div className="flex-1 bg-muted/20 rounded-lg p-4 space-y-3">
-              <div className="h-10 w-2/3 bg-muted/40 rounded" />
-              <div className="h-10 w-1/2 bg-muted/40 rounded ml-auto" />
-              <div className="h-10 w-3/5 bg-muted/40 rounded" />
-            </div>
+          <div className="space-y-2 pt-2">
+            {[1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="h-12 bg-muted/70 rounded-md" />
+            ))}
+          </div>
+        </div>
+        <div className="flex-1 flex flex-col">
+          <div className="h-[52px] border-b border-border/60 px-4 flex items-center gap-3">
+            <div className="h-8 w-8 rounded-full bg-muted" />
+            <div className="h-5 w-48 bg-muted rounded" />
+          </div>
+          <div className="flex-1 mx-auto w-full max-w-[920px] p-6 space-y-4">
+            <div className="h-12 w-2/3 bg-muted/50 rounded-lg" />
+            <div className="h-12 w-1/2 bg-muted/50 rounded-lg ml-auto" />
+            <div className="h-12 w-3/5 bg-muted/50 rounded-lg" />
           </div>
         </div>
       </div>
     );
   }
 
-  if (projects.length === 0 && teamRooms.length === 0 && (!customChatEnabled || customGroups.length === 0)) {
+  if (
+    projects.length === 0 &&
+    teamRooms.length === 0 &&
+    (!customChatEnabled || customGroups.length === 0)
+  ) {
     return (
-      <div className="p-3 sm:p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col flex-1 min-h-[500px]" data-testid="global-chat-empty">
-        <div className="flex flex-col flex-1 items-center justify-center p-8 text-center rounded-2xl border border-border/80 bg-card/75 backdrop-blur-md shadow-sm">
-          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-muted border border-border/80 text-muted-foreground">
-            <MessagesSquare className="h-6 w-6" />
-          </div>
-          <h2 className="text-xl font-bold tracking-tight mb-2">
-            {t("chat.no_channels_title", { defaultValue: "Chưa có kênh trò chuyện nào" })}
-          </h2>
-          <p className="max-w-md text-sm text-muted-foreground mb-6">
-            {t("chat.no_channels_desc", {
-              defaultValue: "Bạn cần tham gia hoặc tạo một dự án để bắt đầu trò chuyện thời gian thực với đồng nghiệp.",
-            })}
-          </p>
-          <div className="flex items-center gap-3">
-            {currentUserId && (
-              <Button onClick={() => setIsCreateTeamRoomOpen(true)} className="gap-2" data-testid="btn-open-create-team-room">
-                <Plus className="h-4 w-4" />
-                <span>{t("chat.new_group_btn", { defaultValue: "Tạo nhóm mới" })}</span>
-              </Button>
-            )}
-            {customChatEnabled && currentUserId && (
-              <Button variant="outline" onClick={() => setIsCreateGroupOpen(true)} className="gap-2" data-testid="btn-open-create-group">
-                <Plus className="h-4 w-4" />
-                <span>Demo Local Group</span>
-              </Button>
-            )}
-            <Button variant="outline" onClick={() => navigate("/projects")} className="gap-2">
-              <FolderKanban className="h-4 w-4" />
-              <span>{t("chat.go_to_projects", { defaultValue: "Đi đến trang Dự án" })}</span>
+      <div
+        className="h-[calc(100vh-56px)] md:h-screen w-full flex flex-col items-center justify-center p-8 text-center bg-background"
+        data-testid="global-chat-empty"
+      >
+        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-[#E8EBFA] dark:bg-[#3D3E66] text-[#5B5FC7] dark:text-[#C5C8FF]">
+          <MessagesSquare className="h-6 w-6" />
+        </div>
+        <h2 className="text-xl font-bold tracking-tight mb-2 text-foreground">
+          {t("chat.no_channels_title", { defaultValue: "Chưa có kênh trò chuyện nào" })}
+        </h2>
+        <p className="max-w-md text-sm text-muted-foreground mb-6">
+          {t("chat.no_channels_desc", {
+            defaultValue:
+              "Bạn cần tham gia hoặc tạo một dự án để bắt đầu trò chuyện thời gian thực với đồng nghiệp.",
+          })}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {currentUserId && (
+            <Button
+              onClick={() => setIsCreateTeamRoomOpen(true)}
+              className="gap-2 bg-[#5B5FC7] hover:bg-[#4F52B2] text-white dark:bg-[#7F85F5] dark:hover:bg-[#6E74E6] dark:text-[#1F1F1F]"
+              data-testid="btn-open-create-team-room"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{t("chat.new_group_btn", { defaultValue: "Tạo nhóm mới" })}</span>
             </Button>
-          </div>
+          )}
+          {customChatEnabled && currentUserId && (
+            <Button
+              variant="outline"
+              onClick={() => setIsCreateGroupOpen(true)}
+              className="gap-2"
+              data-testid="btn-open-create-group"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Demo Local Group</span>
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => navigate("/projects")} className="gap-2">
+            <FolderKanban className="h-4 w-4" />
+            <span>{t("chat.go_to_projects", { defaultValue: "Đi đến trang Dự án" })}</span>
+          </Button>
         </div>
 
         <CreateTeamRoomModal
@@ -462,610 +552,674 @@ export default function GlobalChatPage() {
   }
 
   return (
-    <div className="p-3 sm:p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col flex-1 h-[calc(100vh-56px)] md:h-screen min-h-0" data-testid="global-chat-page">
-      {/* MS Teams Shell Window Container */}
-      <div className="flex flex-col flex-1 min-h-0 w-full rounded-2xl border border-border/80 bg-card/85 backdrop-blur-md shadow-sm overflow-hidden">
-        {/* 1. Shell Top Header Bar */}
-        <div className="flex items-center justify-between border-b border-border/60 bg-card/95 px-4 py-2.5 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <MessagesSquare className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold text-foreground">
-                  {t("chat.title", { defaultValue: "Kênh Trò Chuyện & Hội Thoại" })}
-                </span>
-                {activeType === "GROUP" && customChatEnabled ? (
-                  <Badge
-                    variant="outline"
-                    className="hidden sm:inline-flex border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px] px-1.5 py-0"
-                    data-testid="chat-demo-mode-badge"
-                  >
-                    {t("chat.demo_badge", { defaultValue: "Demo cục bộ" })}
-                  </Badge>
-                ) : (
-                  <Badge variant="outline" className="hidden sm:inline-flex border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] px-1.5 py-0">
-                    {t("chat.badge", { defaultValue: "Real-time STOMP" })}
-                  </Badge>
-                )}
-              </div>
-            </div>
-          </div>
+    <div
+      className="h-[calc(100vh-56px)] md:h-screen w-full flex overflow-hidden bg-background relative"
+      data-testid="global-chat-page"
+    >
+      {/* Left Sidebar: MS Teams 2.0 Rail */}
+      <aside
+        className={`absolute inset-y-0 left-0 z-30 w-72 md:w-[300px] lg:w-[320px] shrink-0 flex flex-col bg-[#F5F5F5] dark:bg-[#1F1F1F] border-r border-border/60 transition-transform duration-200 md:static md:translate-x-0 ${
+          isMobileChannelListOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full"
+        }`}
+        data-testid="global-chat-sidebar"
+      >
+        {/* Sidebar Header Row */}
+        <div className="h-[52px] px-4 flex items-center justify-between border-b border-border/40 shrink-0">
+          <h1 className="text-[18px] font-bold tracking-tight text-foreground">
+            {t("chat.tab_chat", { defaultValue: "Chat" })}
+          </h1>
 
-          {/* Action Header: Create Persistent Group & Optional Demo */}
-          <div className="flex items-center gap-2">
-            {currentUserId && (
-              <Button
-                size="sm"
-                onClick={() => setIsCreateTeamRoomOpen(true)}
-                className="h-8 text-xs gap-1.5 font-medium shadow-xs"
-                data-testid="btn-open-create-team-room"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{t("chat.new_group_btn", { defaultValue: "Tạo nhóm mới" })}</span>
-              </Button>
-            )}
+          <div className="flex items-center gap-1">
             {customChatEnabled && currentUserId && (
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setIsCreateGroupOpen(true)}
-                className="h-8 text-xs gap-1.5 font-medium"
+                className="h-7 px-2 text-[11px] gap-1"
                 data-testid="btn-open-create-group"
+                title="Demo Local Group"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>Demo Local</span>
+                <span>Demo</span>
               </Button>
             )}
-
-            {/* Mobile drawer toggle */}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setIsMobileChannelListOpen(!isMobileChannelListOpen)}
-              className="h-8 text-xs gap-1.5 md:hidden"
-              data-testid="toggle-mobile-channel-list-btn"
+            {currentUserId && (
+              <button
+                type="button"
+                onClick={() => setIsCreateTeamRoomOpen(true)}
+                className="h-8 w-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                title={t("chat.new_group_btn", { defaultValue: "Tạo nhóm mới" })}
+                aria-label={t("chat.new_group_btn", { defaultValue: "Tạo nhóm mới" })}
+                data-testid="btn-open-create-team-room"
+              >
+                <SquarePen className="h-4 w-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsMobileChannelListOpen(false)}
+              className="h-8 w-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/10 md:hidden"
+              aria-label="Đóng danh sách"
             >
-              <Hash className="h-3.5 w-3.5 text-primary" />
-              <span>{projects.length + teamRooms.length + (customChatEnabled ? customGroups.length : 0)}</span>
-            </Button>
+              <X className="h-4 w-4" />
+            </button>
           </div>
         </div>
 
-        {/* 2. Main Body Split: Left Sidebar & Right Unified Workspace */}
-        <div className="flex flex-1 overflow-hidden relative min-h-0">
-          {/* Left Sidebar: Conversations & Channels */}
-          <div
-            className={`absolute inset-y-0 left-0 z-20 w-72 md:w-80 flex flex-col border-r border-border/60 bg-card/95 backdrop-blur-md transition-transform duration-300 md:static md:translate-x-0 ${
-              isMobileChannelListOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full"
-            }`}
-            data-testid="global-chat-sidebar"
-          >
-            {/* Search Input */}
-            <div className="p-2.5 border-b border-border/60 bg-card/50 space-y-2">
-              <div className="relative">
-                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-                <Input
-                  placeholder={
-                    customChatEnabled
-                      ? t("chat.search_placeholder", { defaultValue: "Tìm kiếm kênh, nhóm..." })
-                      : t("chat.search_channels_placeholder", { defaultValue: "Tìm kiếm kênh dự án..." })
-                  }
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-8 text-xs h-8 bg-background border-border/70"
-                  data-testid="project-search-input"
-                />
-              </div>
+        {/* Always-Mounted Search Input */}
+        <div className="px-3 pt-2.5 pb-2 shrink-0">
+          <div className="relative">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+            <Input
+              placeholder={
+                customChatEnabled
+                  ? t("chat.search_placeholder", { defaultValue: "Tìm kiếm kênh, nhóm..." })
+                  : t("chat.search_channels_placeholder", { defaultValue: "Tìm kiếm kênh dự án..." })
+              }
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-8 h-8 text-xs bg-white dark:bg-[#292929] border-border/60 rounded-md focus-visible:ring-1 focus-visible:ring-[#5B5FC7] dark:focus-visible:ring-[#7F85F5]"
+              data-testid="project-search-input"
+            />
+          </div>
+        </div>
 
-              {/* Segmented Filter Buttons (when groups exist or demo enabled) */}
-              {(teamRooms.length > 0 || customChatEnabled) && (
-                <div className="flex rounded-lg bg-muted/50 p-0.5 text-[11px] font-medium border border-border/40">
-                  <button
-                    type="button"
-                    onClick={() => setFilterType("ALL")}
-                    className={`flex-1 py-1 rounded-md transition-colors text-center ${
-                      filterType === "ALL"
-                        ? "bg-background text-foreground shadow-xs font-semibold"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {t("chat.filter_all", { defaultValue: "Tất cả" })}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFilterType("CHANNELS")}
-                    className={`flex-1 py-1 rounded-md transition-colors text-center ${
-                      filterType === "CHANNELS"
-                        ? "bg-background text-foreground shadow-xs font-semibold"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {t("chat.filter_channels", { defaultValue: "Kênh" })}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFilterType("GROUPS")}
-                    className={`flex-1 py-1 rounded-md transition-colors text-center ${
-                      filterType === "GROUPS"
-                        ? "bg-background text-foreground shadow-xs font-semibold"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {t("chat.filter_groups", { defaultValue: "Nhóm" })}
-                  </button>
-                </div>
-              )}
-            </div>
+        {/* 4 MS Teams Pill Filters */}
+        <div className="px-3 pb-2 flex items-center gap-1.5 flex-wrap shrink-0">
+          {(
+            [
+              { id: "ALL", label: t("chat.filter_all", { defaultValue: "All" }) },
+              { id: "UNREAD", label: t("chat.filter_unread", { defaultValue: "Unread" }) },
+              { id: "CHANNELS", label: t("chat.filter_channels", { defaultValue: "Channels" }) },
+              { id: "CHATS", label: t("chat.filter_chats", { defaultValue: "Chats" }) },
+            ] as const
+          ).map((pill) => {
+            const isActive = filterType === pill.id;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setFilterType(pill.id)}
+                className={`px-2.5 py-1 rounded-full text-[11.5px] border transition-colors ${
+                  isActive
+                    ? "bg-[#E8EBFA] text-[#5B5FC7] border-[#5B5FC7]/40 dark:bg-[#3D3E66] dark:text-[#C5C8FF] dark:border-[#7F85F5]/50 font-medium"
+                    : "bg-background/80 text-muted-foreground border-border/70 hover:bg-background hover:text-foreground"
+                }`}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
+        </div>
 
-            {/* Conversation Items List */}
-            <div className="flex-1 overflow-y-auto p-2 space-y-3">
-              {/* SECTION 1A: NHÓM TRÒ CHUYỆN (PERSISTENT DB + STOMP) */}
-              {teamRooms.length > 0 && (filterType === "ALL" || filterType === "GROUPS") && (
-                <div className="space-y-1">
-                  <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <Users className="h-3 w-3 text-primary" />
-                      {t("chat.group_chats_title", { defaultValue: "Nhóm trò chuyện" })}
-                    </span>
-                    <span className="text-[10px] bg-muted px-1.5 py-0.2 rounded-md font-normal">
-                      {filteredTeamRooms.length}
-                    </span>
-                  </div>
+        {/* Collapsible Sections */}
+        <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-2 min-h-0">
+          {/* SECTION 1: Chats (Team Rooms + optional Custom Groups) */}
+          {showChatsSection && (
+            <div className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => setChatsExpanded((prev) => !prev)}
+                className="w-full px-2 py-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-muted-foreground hover:text-foreground transition-colors"
+              >
+                {isChatsOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span className="truncate">
+                  {t("chat.chats_section", { defaultValue: "Chats" })}
+                </span>
+              </button>
+
+              {isChatsOpen && (
+                <div className="space-y-0.5">
+                  {filteredTeamRooms.length === 0 && filteredGroups.length === 0 && (
+                    <div className="px-3 py-2 text-xs text-muted-foreground">
+                      {t("chat.no_conversations_found", {
+                        defaultValue: "Không tìm thấy cuộc trò chuyện phù hợp",
+                      })}
+                    </div>
+                  )}
 
                   {filteredTeamRooms.map((room) => {
                     const isSelected = activeType === "TEAM_ROOM" && room.id === selectedTeamRoomId;
+                    const hasUnread = (room.unreadCount ?? 0) > 0 && !isSelected;
+                    const timeLabel = formatSidebarTime(room.lastMessageAt);
                     return (
                       <button
                         key={room.id}
                         type="button"
                         onClick={() => handleSelectTeamRoom(room.id)}
-                        className={`w-full text-left flex items-center gap-2.5 p-2 rounded-xl text-xs transition-all ${
+                        className={`w-full text-left flex items-center gap-2.5 px-2 py-2 rounded-md transition-colors border-l-[3px] ${
                           isSelected
-                            ? "bg-primary text-primary-foreground shadow-sm font-medium"
-                            : "hover:bg-accent text-foreground"
+                            ? "bg-white dark:bg-[#2D2D2D] shadow-sm border-l-[#5B5FC7] dark:border-l-[#7F85F5]"
+                            : "border-l-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"
                         }`}
                         data-testid={`team-room-item-${room.id}`}
                       >
-                        <Avatar className="h-7 w-7 shrink-0 border border-current/20">
+                        <Avatar className="h-8 w-8 shrink-0">
                           <AvatarFallback
-                            className={`text-[10px] font-bold ${
+                            className={`text-xs font-semibold ${
                               isSelected
-                                ? "bg-primary-foreground/20 text-primary-foreground"
-                                : "bg-primary/10 text-primary"
+                                ? "bg-[#E8EBFA] text-[#5B5FC7] dark:bg-[#3D3E66] dark:text-[#C5C8FF]"
+                                : "bg-[#5B5FC7]/12 text-[#5B5FC7] dark:bg-[#7F85F5]/20 dark:text-[#C5C8FF]"
                             }`}
                           >
                             {room.name.charAt(0).toUpperCase()}
                           </AvatarFallback>
                         </Avatar>
-                        <div className="flex-1 truncate">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="truncate font-semibold">{room.name}</span>
-                            {room.unreadCount > 0 && !isSelected && (
-                              <span className="px-1.5 py-0.2 rounded-full bg-emerald-500 text-white text-[10px] font-bold shrink-0">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`truncate text-[13.5px] leading-tight text-foreground ${
+                                hasUnread || isSelected ? "font-semibold" : "font-medium"
+                              }`}
+                            >
+                              {room.name}
+                            </span>
+                            {timeLabel && (
+                              <span
+                                className={`text-[11px] shrink-0 ${
+                                  hasUnread
+                                    ? "text-[#5B5FC7] dark:text-[#7F85F5] font-semibold"
+                                    : "text-muted-foreground"
+                                }`}
+                              >
+                                {timeLabel}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center justify-between gap-2 mt-0.5">
+                            <span className="truncate text-[12px] text-muted-foreground">
+                              {room.lastMessage ||
+                                t("chat.members_count", {
+                                  count: room.members.length,
+                                  defaultValue: `${room.members.length} thành viên`,
+                                })}
+                            </span>
+                            {hasUnread && (
+                              <span className="px-1.5 min-w-[18px] h-[18px] inline-flex items-center justify-center rounded-full bg-[#5B5FC7] dark:bg-[#7F85F5] text-white dark:text-[#1F1F1F] text-[10px] font-bold shrink-0">
                                 {room.unreadCount}
                               </span>
                             )}
                           </div>
-                          <div
-                            className={`text-[10px] truncate ${
-                              isSelected ? "text-primary-foreground/80" : "text-muted-foreground"
-                            }`}
-                          >
-                            {room.lastMessage || `${room.members.length} thành viên`}
-                          </div>
                         </div>
-                        {isSelected && <ArrowRight className="h-3 w-3 shrink-0 opacity-80" />}
                       </button>
                     );
                   })}
-                </div>
-              )}
 
-              {/* SECTION 1B: NHÓM TRÒ CHUYỆN (CUSTOM GROUP CHATS - DEMO ONLY) */}
-              {customChatEnabled && (filterType === "ALL" || filterType === "GROUPS") && (
-                <div className="space-y-1">
-                  <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <Users className="h-3 w-3 text-primary" />
-                      {t("chat.group_chats_title", { defaultValue: "Nhóm trò chuyện" })}
-                    </span>
-                    <span className="text-[10px] bg-muted px-1.5 py-0.2 rounded-md font-normal">
-                      {filteredGroups.length}
-                    </span>
-                  </div>
-
-                  {filteredGroups.length === 0 && filterType === "GROUPS" && (
-                    <div className="py-4 text-center text-xs text-muted-foreground">
-                      {t("chat.no_conversations_found", { defaultValue: "Không có nhóm trò chuyện nào" })}
-                    </div>
-                  )}
-
-                  {filteredGroups.map((grp) => {
-                    const isSelected = activeType === "GROUP" && grp.id === selectedGroupId;
-                    return (
-                      <button
-                        key={grp.id}
-                        type="button"
-                        onClick={() => handleSelectGroup(grp.id)}
-                        className={`w-full text-left flex items-center gap-2.5 p-2 rounded-xl text-xs transition-all ${
-                          isSelected
-                            ? "bg-primary text-primary-foreground shadow-sm font-medium"
-                            : "hover:bg-accent text-foreground"
-                        }`}
-                        data-testid={`group-item-${grp.id}`}
-                      >
-                        <Avatar className="h-7 w-7 shrink-0 border border-current/20">
-                          <AvatarImage src={grp.avatarUrl} />
-                          <AvatarFallback
-                            className={`text-[10px] font-bold ${
-                              isSelected
-                                ? "bg-primary-foreground/20 text-primary-foreground"
-                                : "bg-primary/10 text-primary"
-                            }`}
-                          >
-                            {grp.name.charAt(0).toUpperCase()}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div className="flex-1 truncate">
-                          <div className="truncate font-semibold">{grp.name}</div>
-                          <div
-                            className={`text-[10px] truncate ${
-                              isSelected ? "text-primary-foreground/80" : "text-muted-foreground"
-                            }`}
-                          >
-                            {grp.lastMessage || `${grp.members.length} thành viên`}
+                  {customChatEnabled &&
+                    filteredGroups.map((grp) => {
+                      const isSelected = activeType === "GROUP" && grp.id === selectedGroupId;
+                      return (
+                        <button
+                          key={grp.id}
+                          type="button"
+                          onClick={() => handleSelectGroup(grp.id)}
+                          className={`w-full text-left flex items-center gap-2.5 px-2 py-2 rounded-md transition-colors border-l-[3px] ${
+                            isSelected
+                              ? "bg-white dark:bg-[#2D2D2D] shadow-sm border-l-[#5B5FC7] dark:border-l-[#7F85F5]"
+                              : "border-l-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"
+                          }`}
+                          data-testid={`group-item-${grp.id}`}
+                        >
+                          <Avatar className="h-8 w-8 shrink-0">
+                            <AvatarImage src={grp.avatarUrl} />
+                            <AvatarFallback
+                              className={`text-xs font-semibold ${
+                                isSelected
+                                  ? "bg-[#E8EBFA] text-[#5B5FC7] dark:bg-[#3D3E66] dark:text-[#C5C8FF]"
+                                  : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                              }`}
+                            >
+                              {grp.name.charAt(0).toUpperCase()}
+                            </AvatarFallback>
+                          </Avatar>
+                          <div className="flex-1 min-w-0">
+                            <div
+                              className={`truncate text-[13.5px] leading-tight text-foreground ${
+                                isSelected ? "font-semibold" : "font-medium"
+                              }`}
+                            >
+                              {grp.name}
+                            </div>
+                            <div className="truncate text-[12px] text-muted-foreground mt-0.5">
+                              {grp.lastMessage ||
+                                t("chat.members_count", {
+                                  count: grp.members.length,
+                                  defaultValue: `${grp.members.length} thành viên`,
+                                })}
+                            </div>
                           </div>
-                        </div>
-                        {isSelected && <ArrowRight className="h-3 w-3 shrink-0 opacity-80" />}
-                      </button>
-                    );
-                  })}
+                        </button>
+                      );
+                    })}
                 </div>
               )}
+            </div>
+          )}
 
-              {/* SECTION 2: KÊNH DỰ ÁN (PROJECT CHANNELS) */}
-              {((teamRooms.length === 0 && !customChatEnabled) || filterType === "ALL" || filterType === "CHANNELS") && (
-                <div className="space-y-1">
-                  <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <Hash className="h-3 w-3 text-emerald-500" />
-                      {t("chat.project_channels_title", { defaultValue: "Kênh dự án" })}
-                    </span>
-                    <span className="text-[10px] bg-muted px-1.5 py-0.2 rounded-md font-normal">
-                      {filteredProjects.length}
-                    </span>
-                  </div>
+          {/* SECTION 2: Teams and channels (Project Channels — NO chat preview!) */}
+          {showChannelsSection && (
+            <div className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => setChannelsExpanded((prev) => !prev)}
+                className="w-full px-2 py-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-muted-foreground hover:text-foreground transition-colors"
+              >
+                {isChannelsOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span className="truncate">
+                  {t("chat.teams_and_channels", { defaultValue: "Teams and channels" })}
+                </span>
+              </button>
 
-                  {filteredProjects.length === 0 && filterType === "CHANNELS" && (
-                    <div className="py-4 text-center text-xs text-muted-foreground">
-                      {t("chat.no_projects_found", { defaultValue: "Không tìm thấy dự án phù hợp" })}
+              {isChannelsOpen && (
+                <div className="space-y-0.5">
+                  {filteredProjects.length === 0 && (
+                    <div className="px-3 py-2 text-xs text-muted-foreground">
+                      {t("chat.no_projects_found", {
+                        defaultValue: "Không tìm thấy dự án phù hợp",
+                      })}
                     </div>
                   )}
 
                   {filteredProjects.map((p) => {
                     const isSelected = activeType === "PROJECT" && p.id === selectedProjectId;
+                    const roleLabel =
+                      p.myRole === "MANAGER"
+                        ? t("projects.role_manager", { defaultValue: "Quản lý" })
+                        : t("projects.role_member", { defaultValue: "Thành viên" });
                     return (
                       <button
                         key={p.id}
                         type="button"
                         onClick={() => handleSelectProject(p.id)}
-                        className={`w-full text-left flex items-center gap-2.5 p-2 rounded-xl text-xs transition-all ${
+                        className={`w-full text-left flex items-center gap-2.5 px-2 py-2 rounded-md transition-colors border-l-[3px] ${
                           isSelected
-                            ? "bg-primary text-primary-foreground shadow-sm font-medium"
-                            : "hover:bg-accent text-foreground"
+                            ? "bg-white dark:bg-[#2D2D2D] shadow-sm border-l-[#5B5FC7] dark:border-l-[#7F85F5]"
+                            : "border-l-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"
                         }`}
                         data-testid={`channel-item-${p.id}`}
                       >
                         <div
-                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${
                             isSelected
-                              ? "bg-primary-foreground/20 text-primary-foreground"
-                              : "bg-muted text-muted-foreground"
+                              ? "bg-[#E8EBFA] text-[#5B5FC7] dark:bg-[#3D3E66] dark:text-[#C5C8FF]"
+                              : "bg-black/[0.05] dark:bg-white/[0.07] text-muted-foreground"
                           }`}
                         >
-                          <Hash className="h-3.5 w-3.5" />
+                          <Hash className="h-4 w-4" />
                         </div>
-                        <div className="flex-1 truncate">
-                          <div className="truncate font-semibold">{p.name}</div>
+                        <div className="flex-1 min-w-0">
                           <div
-                            className={`text-[10px] truncate ${
-                              isSelected ? "text-primary-foreground/80" : "text-muted-foreground"
+                            className={`truncate text-[13.5px] leading-tight text-foreground ${
+                              isSelected ? "font-semibold" : "font-medium"
                             }`}
                           >
-                            #{p.id} • {p.myRole === "MANAGER" ? t("projects.role_manager", { defaultValue: "Quản lý" }) : t("projects.role_member", { defaultValue: "Thành viên" })}
+                            {p.name}
+                          </div>
+                          <div className="truncate text-[11.5px] text-muted-foreground mt-0.5">
+                            #{p.id} • {roleLabel}
                           </div>
                         </div>
-                        {isSelected && <ArrowRight className="h-3 w-3 shrink-0 opacity-80" />}
                       </button>
                     );
                   })}
                 </div>
               )}
             </div>
-          </div>
-
-          {/* Mobile Backdrop */}
-          {isMobileChannelListOpen && (
-            <div
-              className="fixed inset-0 z-10 bg-black/40 backdrop-blur-xs md:hidden"
-              onClick={() => setIsMobileChannelListOpen(false)}
-            />
           )}
+        </div>
+      </aside>
 
-          {/* Right Main Content: MS Teams Unified Active Workspace */}
-          <div className="flex-1 flex flex-col overflow-hidden bg-background/50 min-h-0" data-testid="global-chat-content">
-            {selectedProject || selectedTeamRoom || selectedGroup ? (
-              <div className="flex-1 flex flex-col h-full min-h-0 overflow-hidden">
-                {/* 1. MS Teams Single Clean Header Bar (Zero Russian-Doll Nesting!) */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 border-b border-border/60 bg-card/60 shrink-0">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Avatar className="h-9 w-9 rounded-xl border border-border/60 shrink-0">
-                      <AvatarFallback className="rounded-xl text-xs font-bold bg-primary/10 text-primary">
-                        {activeType === "PROJECT"
-                          ? selectedProject?.name.charAt(0).toUpperCase()
-                          : activeType === "TEAM_ROOM"
-                          ? selectedTeamRoom?.name.charAt(0).toUpperCase()
-                          : selectedGroup?.name.charAt(0).toUpperCase()}
-                      </AvatarFallback>
-                    </Avatar>
+      {/* Mobile Backdrop */}
+      {isMobileChannelListOpen && (
+        <div
+          className="fixed inset-0 z-20 bg-black/40 backdrop-blur-sm md:hidden"
+          onClick={() => setIsMobileChannelListOpen(false)}
+        />
+      )}
 
-                    <div className="min-w-0 truncate">
-                      <div className="flex items-center gap-2">
-                        <h2
-                          className="text-sm sm:text-base font-bold text-foreground truncate"
-                          data-testid="active-channel-name"
-                        >
-                          {activeType === "PROJECT"
-                            ? selectedProject?.name
-                            : activeType === "TEAM_ROOM"
-                            ? selectedTeamRoom?.name
-                            : selectedGroup?.name}
-                        </h2>
-                        {activeType === "PROJECT" && (
-                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal">
-                            #{selectedProject?.id}
-                          </Badge>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 text-[11px] text-muted-foreground truncate">
-                        <span>
-                          {activeType === "PROJECT"
-                            ? selectedProject?.myRole === "MANAGER"
-                              ? t("projects.role_manager", { defaultValue: "Quản lý" })
-                              : t("projects.role_member", { defaultValue: "Thành viên" })
-                            : activeType === "TEAM_ROOM"
-                            ? t("chat.members_count", {
-                                count: selectedTeamRoom?.members.length || 0,
-                                defaultValue: `${selectedTeamRoom?.members.length || 0} thành viên`,
-                              })
-                            : t("chat.members_count", {
-                                count: selectedGroup?.members.length || 0,
-                                defaultValue: `${selectedGroup?.members.length || 0} thành viên`,
-                              })}
-                        </span>
-                        <span>•</span>
-                        {activeType === "GROUP" && customChatEnabled ? (
-                          <span className="flex items-center gap-1 text-amber-700 dark:text-amber-300 font-medium">
-                            {t("chat.demo_badge", { defaultValue: "Demo cục bộ" })}
-                          </span>
-                        ) : (
-                          <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                            {t("chat.badge", { defaultValue: "Real-time STOMP" })}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+      {/* Right Main Content: MS Teams 2.0 Unified Workspace */}
+      <main
+        className="flex-1 flex flex-col overflow-hidden bg-background min-w-0 min-h-0"
+        data-testid="global-chat-content"
+      >
+        {selectedProject || selectedTeamRoom || selectedGroup ? (
+          <div className="flex-1 flex flex-col h-full min-h-0 overflow-hidden">
+            {/* Single-Row Teams Header */}
+            <header className="h-[52px] px-3 sm:px-4 border-b border-border/60 bg-background flex items-center justify-between gap-2 shrink-0">
+              {/* Left cluster: mobile toggle, avatar, title, inline underline tabs */}
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0 h-full">
+                <button
+                  type="button"
+                  onClick={() => setIsMobileChannelListOpen((prev) => !prev)}
+                  className="h-8 w-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted md:hidden shrink-0"
+                  aria-label="Mở danh sách kênh"
+                  data-testid="toggle-mobile-channel-list-btn"
+                >
+                  <PanelLeft className="h-4 w-4" />
+                </button>
 
-                  {/* MS Teams Top Action Buttons */}
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {/* Meet Now Button */}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        if (activeType === "PROJECT" && selectedProject) {
-                          navigate(`/meetings?project=${selectedProject.id}`);
-                        } else {
-                          navigate("/meetings");
-                        }
-                      }}
-                      className="h-8 text-xs gap-1.5 border-border/70 hover:bg-primary/5 hover:text-primary"
-                      data-testid="btn-meet-now"
-                    >
-                      <Video className="h-3.5 w-3.5 text-primary" />
-                      <span>{t("chat.meet_now", { defaultValue: "Họp ngay" })}</span>
-                    </Button>
+                <Avatar className="hidden sm:flex h-8 w-8 shrink-0">
+                  <AvatarFallback className="text-xs font-semibold bg-[#E8EBFA] text-[#5B5FC7] dark:bg-[#3D3E66] dark:text-[#C5C8FF]">
+                    {activeType === "PROJECT" ? (
+                      <Hash className="h-4 w-4" />
+                    ) : (
+                      activeTitle?.charAt(0).toUpperCase()
+                    )}
+                  </AvatarFallback>
+                </Avatar>
 
-                    {/* Schedule Button */}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        if (activeType === "PROJECT" && selectedProject) {
-                          navigate(`/calendar?project=${selectedProject.id}`);
-                        } else {
-                          navigate("/calendar");
-                        }
-                      }}
-                      className="h-8 text-xs gap-1.5 border-border/70 hidden sm:inline-flex"
-                    >
-                      <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-                      <span>{t("chat.schedule_meeting", { defaultValue: "Lên lịch" })}</span>
-                    </Button>
+                <h2
+                  className="text-[15px] font-bold text-foreground truncate max-w-[140px] sm:max-w-[220px] lg:max-w-[300px]"
+                  data-testid="active-channel-name"
+                >
+                  {activeTitle}
+                </h2>
 
-                    {/* View Members Button */}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setIsMembersModalOpen(true)}
-                      className="h-8 text-xs gap-1.5 px-2.5 text-muted-foreground hover:text-foreground"
-                    >
-                      <Users className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">
-                        {activeType === "GROUP"
-                          ? selectedGroup?.members.length
-                          : activeType === "TEAM_ROOM"
-                          ? selectedTeamRoom?.members.length
-                          : t("chat.members_drawer", { defaultValue: "Thành viên" })}
-                      </span>
-                    </Button>
-                  </div>
-                </div>
+                {activeType === "GROUP" && customChatEnabled && (
+                  <Badge
+                    variant="outline"
+                    className="hidden sm:inline-flex border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px] px-1.5 py-0 shrink-0"
+                    data-testid="chat-demo-mode-badge"
+                  >
+                    {t("chat.demo_badge", { defaultValue: "Demo cục bộ" })}
+                  </Badge>
+                )}
 
-                {/* 2. MS Teams 3 Pillars Tabs Header */}
-                <div className="flex items-center gap-2 px-4 border-b border-border/60 bg-muted/20 shrink-0">
+                {/* Inline Underline Tabs */}
+                <nav className="flex items-center h-full gap-1 sm:gap-2 ml-1 shrink-0" aria-label="Chat sections">
                   <button
                     type="button"
                     onClick={() => setActiveTab("chat")}
-                    className={`py-2 px-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${
+                    className={`h-full inline-flex items-center gap-1.5 px-2 text-[13px] border-b-[2.5px] transition-colors ${
                       activeTab === "chat"
-                        ? "border-primary text-primary"
-                        : "border-transparent text-muted-foreground hover:text-foreground"
+                        ? "border-[#5B5FC7] dark:border-[#7F85F5] text-foreground font-semibold"
+                        : "border-transparent text-muted-foreground font-medium hover:text-foreground"
                     }`}
+                    aria-label={t("chat.tab_chat", { defaultValue: "Chat" })}
                     data-testid="tab-chat-btn"
                   >
-                    <MessagesSquare className="h-3.5 w-3.5" />
-                    <span>{t("chat.tab_chat", { defaultValue: "Trò chuyện" })}</span>
+                    <MessagesSquare className="h-3.5 w-3.5 sm:hidden" />
+                    <span className="hidden sm:inline">
+                      {t("chat.tab_chat", { defaultValue: "Chat" })}
+                    </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveTab("files")}
-                    className={`py-2 px-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${
+                    className={`h-full inline-flex items-center gap-1.5 px-2 text-[13px] border-b-[2.5px] transition-colors ${
                       activeTab === "files"
-                        ? "border-primary text-primary"
-                        : "border-transparent text-muted-foreground hover:text-foreground"
+                        ? "border-[#5B5FC7] dark:border-[#7F85F5] text-foreground font-semibold"
+                        : "border-transparent text-muted-foreground font-medium hover:text-foreground"
                     }`}
+                    aria-label={t("chat.tab_shared", { defaultValue: "Shared" })}
                     data-testid="tab-files-btn"
                   >
-                    <FileText className="h-3.5 w-3.5" />
-                    <span>{t("chat.tab_files", { defaultValue: "Tài liệu" })}</span>
+                    <FileText className="h-3.5 w-3.5 sm:hidden" />
+                    <span className="hidden sm:inline">
+                      {t("chat.tab_shared", { defaultValue: "Shared" })}
+                    </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveTab("meetings")}
-                    className={`py-2 px-3 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${
+                    className={`h-full inline-flex items-center gap-1.5 px-2 text-[13px] border-b-[2.5px] transition-colors ${
                       activeTab === "meetings"
-                        ? "border-primary text-primary"
-                        : "border-transparent text-muted-foreground hover:text-foreground"
+                        ? "border-[#5B5FC7] dark:border-[#7F85F5] text-foreground font-semibold"
+                        : "border-transparent text-muted-foreground font-medium hover:text-foreground"
                     }`}
+                    aria-label={t("chat.tab_meetings", { defaultValue: "Meetings" })}
                     data-testid="tab-meetings-btn"
                   >
-                    <Video className="h-3.5 w-3.5" />
-                    <span>{t("chat.tab_meetings", { defaultValue: "Cuộc họp & Bản ghi" })}</span>
+                    <Video className="h-3.5 w-3.5 sm:hidden" />
+                    <span className="hidden sm:inline">
+                      {t("chat.tab_meetings", { defaultValue: "Meetings" })}
+                    </span>
                   </button>
-                </div>
-
-                {/* 3. Tab Body Container */}
-                <div className="flex-1 flex flex-col overflow-hidden min-h-0">
-                  {/* TAB 1: TRÒ CHUYỆN (CHAT) */}
-                  {activeTab === "chat" && (
-                    <div className="flex-1 flex flex-col h-full min-h-0 overflow-hidden">
-                      {activeType === "PROJECT" && selectedProject && (
-                        <ProjectChatTab
-                          key={`project-chat-${selectedProject.id}`}
-                          projectId={selectedProject.id}
-                          isArchived={selectedProject.status === "ARCHIVED"}
-                          currentUserId={currentUserId}
-                          hideHeader={true}
-                          embedded={true}
-                        />
-                      )}
-                      {activeType === "TEAM_ROOM" && selectedTeamRoom && (
-                        <TeamRoomChatView
-                          key={`team-room-${selectedTeamRoom.id}`}
-                          room={selectedTeamRoom}
-                          currentUserId={currentUserId}
-                          onRoomActivity={(rId, lastMessage, lastMessageAt) => {
-                            setTeamRooms((prev) =>
-                              prev.map((r) =>
-                                r.id === rId ? { ...r, lastMessage, lastMessageAt } : r
-                              )
-                            );
-                          }}
-                        />
-                      )}
-                      {customChatEnabled && activeType === "GROUP" && selectedGroup && (
-                        <CustomGroupChatView
-                          group={selectedGroup}
-                          currentUserId={currentUserId}
-                          currentUserName={profile?.fullName || "Tôi"}
-                        />
-                      )}
-                    </div>
-                  )}
-
-                  {/* TAB 2: TÀI LIỆU (FILES) */}
-                  {activeTab === "files" && (
-                    <div className="flex-1 p-4 overflow-y-auto">
-                      {activeType === "PROJECT" && selectedProject ? (
-                        <ProjectFilesTab
-                          key={`project-files-${selectedProject.id}`}
-                          projectId={selectedProject.id}
-                          isManager={selectedProject.myRole === "MANAGER"}
-                          currentUserId={currentUserId}
-                          isArchived={selectedProject.status === "ARCHIVED"}
-                        />
-                      ) : (
-                        <div className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground">
-                          <FileText className="h-10 w-10 text-muted-foreground/30 mb-3" />
-                          <p className="text-sm font-medium">
-                            {t("chat.no_files_shared", { defaultValue: "Chưa có tài liệu nào được gửi trong nhóm này." })}
-                          </p>
-                          <p className="text-xs text-muted-foreground mt-1 max-w-sm">
-                            {t("chat.files_tab_hint", { defaultValue: "Tất cả file đính kèm trong tin nhắn sẽ tự động xuất hiện tại đây." })}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* TAB 3: CUỘC HỌP & BẢN GHI (MEETINGS) */}
-                  {activeTab === "meetings" && (
-                    <div className="flex-1 p-4 overflow-y-auto">
-                      {activeType === "PROJECT" && selectedProject ? (
-                        <ProjectMeetingsTab
-                          key={`project-meetings-${selectedProject.id}`}
-                          projectId={selectedProject.id}
-                          isArchived={selectedProject.status === "ARCHIVED"}
-                          currentUserId={currentUserId}
-                          hideHeader={true}
-                        />
-                      ) : (
-                        <div className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground">
-                          <Video className="h-10 w-10 text-muted-foreground/30 mb-3" />
-                          <p className="text-sm font-medium">
-                            {t("chat.no_group_meetings", { defaultValue: "Chưa có cuộc họp nào được tổ chức trong nhóm này." })}
-                          </p>
-                          <Button
-                            onClick={() => navigate("/meetings")}
-                            size="sm"
-                            className="mt-4 gap-1.5 text-xs"
-                          >
-                            <Video className="h-3.5 w-3.5" />
-                            <span>{t("chat.meet_now", { defaultValue: "Bắt đầu họp ngay" })}</span>
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                </nav>
               </div>
-            ) : (
-              <div className="flex flex-1 items-center justify-center p-8 text-center text-muted-foreground">
-                {t("chat.select_channel_prompt", {
-                  defaultValue: "Chọn một kênh từ danh sách bên trái để bắt đầu trò chuyện.",
-                })}
+
+              {/* Right cluster: Meet now, Schedule, Members, Find in chat */}
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    if (activeType === "PROJECT" && selectedProject) {
+                      navigate(`/meetings?project=${selectedProject.id}`);
+                    } else {
+                      navigate("/meetings");
+                    }
+                  }}
+                  className="h-8 px-2.5 text-xs gap-1.5 border-border/70 hover:bg-[#E8EBFA]/60 dark:hover:bg-[#3D3E66]/60 hover:text-[#5B5FC7] dark:hover:text-[#C5C8FF]"
+                  aria-label={t("chat.meet_now", { defaultValue: "Meet now" })}
+                  data-testid="btn-meet-now"
+                >
+                  <Video className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">
+                    {t("chat.meet_now", { defaultValue: "Meet now" })}
+                  </span>
+                </Button>
+
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    if (activeType === "PROJECT" && selectedProject) {
+                      navigate(`/calendar?project=${selectedProject.id}`);
+                    } else {
+                      navigate("/calendar");
+                    }
+                  }}
+                  className="hidden sm:inline-flex h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
+                  title={t("chat.schedule_meeting", { defaultValue: "Schedule" })}
+                  aria-label={t("chat.schedule_meeting", { defaultValue: "Schedule" })}
+                >
+                  <Calendar className="h-4 w-4" />
+                </Button>
+
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setIsMembersModalOpen(true)}
+                  className="h-8 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground"
+                  title={t("chat.members_drawer", { defaultValue: "Members" })}
+                  aria-label={t("chat.members_drawer", { defaultValue: "Members" })}
+                >
+                  <Users className="h-4 w-4" />
+                  {activeType === "GROUP" && selectedGroup && (
+                    <span className="hidden sm:inline text-[12px]">
+                      {selectedGroup.members.length}
+                    </span>
+                  )}
+                  {activeType === "TEAM_ROOM" && selectedTeamRoom && (
+                    <span className="hidden sm:inline text-[12px]">
+                      {selectedTeamRoom.members.length}
+                    </span>
+                  )}
+                </Button>
+
+                {activeTab === "chat" && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setInChatSearchOpen((prev) => {
+                        if (prev) setInChatSearchQuery("");
+                        return !prev;
+                      });
+                    }}
+                    className={`h-8 w-8 p-0 ${
+                      inChatSearchOpen
+                        ? "bg-[#E8EBFA] text-[#5B5FC7] dark:bg-[#3D3E66] dark:text-[#C5C8FF]"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                    title={t("chat.search_in_chat_placeholder", { defaultValue: "Find in chat..." })}
+                    aria-label={t("chat.search_in_chat_placeholder", { defaultValue: "Find in chat..." })}
+                  >
+                    <Search className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
+            </header>
+
+            {/* Collapsible Find-in-Chat Bar */}
+            {inChatSearchOpen && activeTab === "chat" && (
+              <div className="px-4 py-1.5 border-b border-border/60 bg-[#FAFAFA] dark:bg-[#242424] flex items-center gap-2 shrink-0">
+                <Search className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                <Input
+                  ref={inChatSearchInputRef}
+                  value={inChatSearchQuery}
+                  onChange={(e) => setInChatSearchQuery(e.target.value)}
+                  placeholder={t("chat.search_in_chat_placeholder", {
+                    defaultValue: "Tìm trong cuộc trò chuyện...",
+                  })}
+                  className="h-7 text-xs bg-background border-border/60 flex-1 max-w-md focus-visible:ring-1 focus-visible:ring-[#5B5FC7] dark:focus-visible:ring-[#7F85F5]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInChatSearchQuery("");
+                    setInChatSearchOpen(false);
+                  }}
+                  className="h-7 w-7 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted shrink-0"
+                  aria-label="Đóng tìm kiếm"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </div>
             )}
-          </div>
-        </div>
-      </div>
 
-      {/* 3A. Modal Tạo Nhóm Chat Persistent (DB + STOMP) */}
+            {/* Tab Body Container */}
+            <div className="flex-1 flex flex-col overflow-hidden min-h-0">
+              {activeTab === "chat" && (
+                <div className="flex-1 flex flex-col h-full min-h-0 overflow-hidden">
+                  {activeType === "PROJECT" && selectedProject && (
+                    <ProjectChatTab
+                      key={`project-chat-${selectedProject.id}`}
+                      projectId={selectedProject.id}
+                      isArchived={selectedProject.status === "ARCHIVED"}
+                      currentUserId={currentUserId}
+                      hideHeader={true}
+                      embedded={true}
+                      searchQuery={inChatSearchOpen ? inChatSearchQuery : ""}
+                    />
+                  )}
+                  {activeType === "TEAM_ROOM" && selectedTeamRoom && (
+                    <TeamRoomChatView
+                      key={`team-room-${selectedTeamRoom.id}`}
+                      room={selectedTeamRoom}
+                      currentUserId={currentUserId}
+                      searchQuery={inChatSearchOpen ? inChatSearchQuery : ""}
+                      onRoomActivity={(rId, lastMessage, lastMessageAt) => {
+                        setTeamRooms((prev) =>
+                          prev.map((r) =>
+                            r.id === rId ? { ...r, lastMessage, lastMessageAt } : r
+                          )
+                        );
+                      }}
+                    />
+                  )}
+                  {customChatEnabled && activeType === "GROUP" && selectedGroup && (
+                    <CustomGroupChatView
+                      group={selectedGroup}
+                      currentUserId={currentUserId}
+                      currentUserName={profile?.fullName || "Tôi"}
+                    />
+                  )}
+                </div>
+              )}
+
+              {activeTab === "files" && (
+                <div className="flex-1 p-4 overflow-y-auto">
+                  {activeType === "PROJECT" && selectedProject ? (
+                    <ProjectFilesTab
+                      key={`project-files-${selectedProject.id}`}
+                      projectId={selectedProject.id}
+                      isManager={selectedProject.myRole === "MANAGER"}
+                      currentUserId={currentUserId}
+                      isArchived={selectedProject.status === "ARCHIVED"}
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground">
+                      <FileText className="h-10 w-10 text-muted-foreground/30 mb-3" />
+                      <p className="text-sm font-medium">
+                        {t("chat.no_files_shared", {
+                          defaultValue: "Chưa có tài liệu nào được gửi trong nhóm này.",
+                        })}
+                      </p>
+                      <p className="text-xs text-muted-foreground mt-1 max-w-sm">
+                        {t("chat.files_tab_hint", {
+                          defaultValue: "Tất cả file đính kèm trong tin nhắn sẽ tự động xuất hiện tại đây.",
+                        })}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTab === "meetings" && (
+                <div className="flex-1 p-4 overflow-y-auto">
+                  {activeType === "PROJECT" && selectedProject ? (
+                    <ProjectMeetingsTab
+                      key={`project-meetings-${selectedProject.id}`}
+                      projectId={selectedProject.id}
+                      isArchived={selectedProject.status === "ARCHIVED"}
+                      currentUserId={currentUserId}
+                      hideHeader={true}
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground">
+                      <Video className="h-10 w-10 text-muted-foreground/30 mb-3" />
+                      <p className="text-sm font-medium">
+                        {t("chat.no_group_meetings", {
+                          defaultValue: "Chưa có cuộc họp nào được tổ chức trong nhóm này.",
+                        })}
+                      </p>
+                      <Button
+                        onClick={() => navigate("/meetings")}
+                        size="sm"
+                        className="mt-4 gap-1.5 text-xs bg-[#5B5FC7] hover:bg-[#4F52B2] text-white"
+                      >
+                        <Video className="h-3.5 w-3.5" />
+                        <span>{t("chat.meet_now", { defaultValue: "Bắt đầu họp ngay" })}</span>
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 flex flex-col">
+            <div className="h-[52px] px-3 border-b border-border/60 flex items-center md:hidden">
+              <button
+                type="button"
+                onClick={() => setIsMobileChannelListOpen(true)}
+                className="h-8 w-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted"
+                aria-label="Mở danh sách kênh"
+                data-testid="toggle-mobile-channel-list-btn"
+              >
+                <PanelLeft className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex flex-1 items-center justify-center p-8 text-center text-muted-foreground text-sm">
+              {t("chat.select_channel_prompt", {
+                defaultValue: "Chọn một kênh từ danh sách bên trái để bắt đầu trò chuyện.",
+              })}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Modals */}
       <CreateTeamRoomModal
         isOpen={isCreateTeamRoomOpen}
         onClose={() => setIsCreateTeamRoomOpen(false)}
@@ -1073,7 +1227,6 @@ export default function GlobalChatPage() {
         currentUserId={currentUserId}
       />
 
-      {/* 3B. Modal Tạo Nhóm Chat Mới (Demo-Only Custom Group Chat) */}
       {customChatEnabled && (
         <CreateGroupChatModal
           isOpen={isCreateGroupOpen}
@@ -1085,26 +1238,33 @@ export default function GlobalChatPage() {
         />
       )}
 
-      {/* 4. Modal Danh Sách Thành Viên (Members Drawer / Dialog) */}
       <Dialog open={isMembersModalOpen} onOpenChange={setIsMembersModalOpen}>
         <DialogContent className="sm:max-w-md rounded-2xl bg-card border-border/80 p-0 overflow-hidden shadow-xl">
           <DialogHeader className="p-4 border-b border-border/60 bg-muted/20">
             <DialogTitle className="text-sm font-bold flex items-center gap-2">
-              <Users className="h-4 w-4 text-primary" />
+              <Users className="h-4 w-4 text-[#5B5FC7] dark:text-[#7F85F5]" />
               <span>
                 {activeType === "PROJECT"
                   ? `${t("chat.channels_title", { defaultValue: "Kênh dự án" })}: ${selectedProject?.name}`
                   : activeType === "TEAM_ROOM"
-                  ? `${t("chat.group_chats_title", { defaultValue: "Nhóm" })}: ${selectedTeamRoom?.name}`
-                  : `${t("chat.group_chats_title", { defaultValue: "Nhóm" })}: ${selectedGroup?.name}`}
+                    ? `${t("chat.group_chats_title", { defaultValue: "Nhóm" })}: ${selectedTeamRoom?.name}`
+                    : `${t("chat.group_chats_title", { defaultValue: "Nhóm" })}: ${selectedGroup?.name}`}
               </span>
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               {activeType === "PROJECT"
-                ? t("chat.project_members_desc", { defaultValue: "Thành viên dự án được phân quyền quản lý tự động." })
+                ? t("chat.project_members_desc", {
+                    defaultValue: "Thành viên dự án được phân quyền quản lý tự động.",
+                  })
                 : activeType === "TEAM_ROOM"
-                ? `${selectedTeamRoom?.members.length || 0} ${t("chat.members_count", { count: selectedTeamRoom?.members.length || 0 })}`
-                : `${selectedGroup?.members.length} ${t("chat.members_count", { count: selectedGroup?.members.length || 0 })}`}
+                  ? t("chat.members_count", {
+                      count: selectedTeamRoom?.members.length || 0,
+                      defaultValue: `${selectedTeamRoom?.members.length || 0} thành viên`,
+                    })
+                  : t("chat.members_count", {
+                      count: selectedGroup?.members.length || 0,
+                      defaultValue: `${selectedGroup?.members.length || 0} thành viên`,
+                    })}
             </DialogDescription>
           </DialogHeader>
 
@@ -1115,7 +1275,7 @@ export default function GlobalChatPage() {
                   <div className="flex items-center gap-2.5">
                     <Avatar className="h-7 w-7 border border-border/60">
                       <AvatarImage src={m.avatarUrl || undefined} />
-                      <AvatarFallback className="text-[10px] bg-primary/10 text-primary font-semibold">
+                      <AvatarFallback className="text-[10px] bg-[#E8EBFA] text-[#5B5FC7] dark:bg-[#3D3E66] dark:text-[#C5C8FF] font-semibold">
                         {m.fullName.charAt(0).toUpperCase()}
                       </AvatarFallback>
                     </Avatar>
@@ -1135,7 +1295,7 @@ export default function GlobalChatPage() {
                   <div className="flex items-center gap-2.5">
                     <Avatar className="h-7 w-7 border border-border/60">
                       <AvatarImage src={m.avatarUrl} />
-                      <AvatarFallback className="text-[10px] bg-primary/10 text-primary font-semibold">
+                      <AvatarFallback className="text-[10px] bg-[#E8EBFA] text-[#5B5FC7] dark:bg-[#3D3E66] dark:text-[#C5C8FF] font-semibold">
                         {m.name.charAt(0).toUpperCase()}
                       </AvatarFallback>
                     </Avatar>
