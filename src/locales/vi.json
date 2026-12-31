@@ -1121,7 +1121,19 @@
     "demo_badge": "Demo cục bộ",
     "demo_status_notice": "Chỉ lưu cục bộ trên trình duyệt (Demo) — không gửi qua STOMP tới đồng nghiệp",
     "demo_modal_notice": "Chế độ Demo cục bộ trên trình duyệt. Nhóm và tin nhắn chỉ lưu cho tài khoản hiện tại trên trình duyệt này, không gửi qua STOMP tới đồng nghiệp.",
-    "user_required_error": "Cần phiên đăng nhập hợp lệ để thực hiện thao tác này."
+    "user_required_error": "Cần phiên đăng nhập hợp lệ để thực hiện thao tác này.",
+    "filter_unread": "Chưa đọc",
+    "filter_chats": "Trò chuyện",
+    "tab_shared": "Tệp chia sẻ",
+    "teams_and_channels": "Nhóm và kênh",
+    "chats_section": "Trò chuyện",
+    "search_in_chat_placeholder": "Tìm trong cuộc trò chuyện...",
+    "search_loaded_hint": "Đang lọc trong {{count}} tin nhắn đã tải",
+    "search_no_matches": "Không tìm thấy tin nhắn phù hợp",
+    "today": "Hôm nay",
+    "yesterday": "Hôm qua",
+    "type_a_message": "Nhập tin nhắn...",
+    "reconnecting": "Đang kết nối lại..."
   },
   "landing": {
     "nav": {
