@@ -25,7 +25,7 @@ export function ScopeTable({ rows, minimumSamples }: ScopeTableProps) {
 
   return (
     <div className="overflow-x-auto">
-      <Table className="min-w-[820px]">
+      <Table className="min-w-[820px] [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4">
         <TableHeader>
           <TableRow>
             <TableHead>{t("admin.adaptive.col_project")}</TableHead>

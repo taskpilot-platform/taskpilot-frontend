@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { RouterProvider, createMemoryRouter } from "react-router-dom";
-import { toast } from "react-toastify";
 import { ConfirmContext } from "@/components/ui/confirm-context";
 import i18n from "@/lib/i18n";
 import AdminAdaptiveScopePage from "@/pages/AdminAdaptiveScopePage";
@@ -104,7 +103,6 @@ describe("AdminAdaptiveScopePage", () => {
     vi.restoreAllMocks();
     confirm.mockReset().mockResolvedValue(true);
     await i18n.changeLanguage("vi");
-    vi.spyOn(toast, "success").mockImplementation(() => "id");
     vi.spyOn(adminAdaptiveService, "previewProposal").mockResolvedValue(
       answer<AdaptiveRankingPreview>({
         tasks: [
@@ -115,6 +113,7 @@ describe("AdminAdaptiveScopePage", () => {
         baseline: [
           { userId: 9, name: "Thảo Mai", rank: 1, fit: 0.76, activeTasks: 0 },
           { userId: 5, name: "Khoa Nguyễn", rank: 2, fit: 1, activeTasks: 2 },
+          { userId: 2, name: "Ngọc Trần", rank: 3, fit: 0, activeTasks: 0 },
         ],
         learned: [
           { userId: 5, name: "Khoa Nguyễn", rank: 1, fit: 1, activeTasks: 2 },
@@ -173,6 +172,7 @@ describe("AdminAdaptiveScopePage", () => {
     });
 
     await screen.findByTestId("in-use");
+    expect(screen.getByRole("status")).toHaveTextContent("Đã kích hoạt.");
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(activate).toHaveBeenCalledWith("p1", {
       expectedVersion: 6, expectedScopeRevision: 7, idempotencyKey: expect.any(String),
@@ -244,7 +244,7 @@ describe("AdminAdaptiveScopePage", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Đề xuất vừa được cập nhật ở nơi khác");
     expect(await screen.findByTestId("activate")).toBeInTheDocument();
-    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
   it("explains too little data, no improvement and a check that has to wait", async () => {
@@ -288,7 +288,9 @@ describe("AdminAdaptiveScopePage", () => {
     const learned = await screen.findByTestId("preview-learned");
     expect(within(learned).getAllByRole("listitem")[0]).toHaveTextContent("Khoa Nguyễn");
     expect(within(learned).getAllByRole("listitem")[0]).toHaveTextContent("lên 1 bậc");
-    expect(within(screen.getByTestId("preview-baseline")).getAllByRole("listitem")[0]).toHaveTextContent("Thảo Mai");
+    const before = within(screen.getByTestId("preview-baseline")).getAllByRole("listitem");
+    expect(before[0]).toHaveTextContent("Thảo Mai");
+    expect(before, "people without any required skill are left out").toHaveLength(2);
 
     fireEvent.change(within(screen.getByTestId("ranking-preview")).getByRole("combobox"), { target: { value: "30" } });
     await waitFor(() => expect(adminAdaptiveService.previewProposal).toHaveBeenLastCalledWith("p1", 30));

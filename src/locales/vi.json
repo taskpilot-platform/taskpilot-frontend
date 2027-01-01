@@ -772,7 +772,11 @@
       "decision_error": "Không thể ghi nhận quyết định đề xuất.",
       "request": "Gợi ý người nhận việc",
       "requesting": "Đang xếp hạng...",
-      "default_explanation": "Thứ tự dựa trên kỹ năng đã khai, số việc đang giữ trong dự án và chất lượng các việc đã được người khác nghiệm thu. Ai chưa có việc được nghiệm thu thì tính mức trung bình."
+      "default_explanation": "Thứ tự dựa trên kỹ năng đã khai, số việc đang giữ trong dự án và chất lượng các việc đã được người khác nghiệm thu. Ai chưa có việc được nghiệm thu thì tính mức trung bình.",
+      "member_status": {
+        "AVAILABLE": "Đang làm việc",
+        "BUSY": "Đang bận"
+      }
     }
   },
   "comments": {

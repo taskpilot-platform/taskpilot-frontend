@@ -264,7 +264,7 @@ function CandidateRow({
   return (
     <div
       data-testid={`candidate-row-${candidate.rank}`}
-      className="p-3 rounded-lg border border-neutral-200/80 dark:border-neutral-800 hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors bg-white dark:bg-neutral-900/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+      className="p-3 rounded-lg border border-neutral-200/80 dark:border-neutral-800 hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors bg-white dark:bg-neutral-900/80 flex flex-col gap-3"
     >
       {/* Candidate identity & status */}
       <div className="flex items-center gap-3">
@@ -281,8 +281,8 @@ function CandidateRow({
               {candidate.displayName}
             </span>
             {candidate.memberStatus && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 uppercase tracking-wider font-mono">
-                {candidate.memberStatus}
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
+                {t(`copilot.recommendation.member_status.${candidate.memberStatus}`, { defaultValue: candidate.memberStatus })}
               </span>
             )}
           </div>
@@ -290,7 +290,7 @@ function CandidateRow({
       </div>
 
       {/* Metrics breakdown */}
-      <div className="flex flex-wrap items-center gap-4 text-xs">
+      <div className="grid gap-3 text-xs sm:grid-cols-3">
         {/* Skill Fit */}
         <div data-testid="metric-fit" className="flex flex-col">
           <span className="text-[10px] text-neutral-400 uppercase font-medium">{t("copilot.recommendation.skill_fit_label")}</span>
@@ -333,7 +333,7 @@ function CandidateRow({
         </div>
 
         {(canDecide || isChosen) && (
-          <div className="flex items-center">
+          <div className="flex items-center sm:col-span-3">
             {isChosen ? (
               <span
                 data-testid={`decision-chosen-badge-${candidate.rank}`}

@@ -85,11 +85,13 @@ interface OrderProps {
 function Order({ title, candidates, previous, testId }: OrderProps) {
   const { t, i18n } = useTranslation();
   const rankBefore = new Map(previous?.map((c) => [c.userId, c.rank]));
+  // People with none of the required skills are ranked too, but they only make the change harder to see.
+  const suitable = candidates.filter((c) => c.fit > 0);
   return (
     <div>
       <h3 className="mb-1.5 text-sm font-medium text-muted-foreground">{title}</h3>
       <ol className="space-y-1" data-testid={testId}>
-        {candidates.slice(0, SHOWN).map((candidate) => {
+        {(suitable.length > 0 ? suitable : candidates).slice(0, SHOWN).map((candidate) => {
           const gained = (rankBefore.get(candidate.userId) ?? candidate.rank) - candidate.rank;
           return (
             <li

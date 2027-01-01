@@ -772,7 +772,11 @@
       "decision_error": "Could not record recommendation decision.",
       "request": "Suggest an assignee",
       "requesting": "Ranking...",
-      "default_explanation": "The order uses declared skills, open tasks in this project and the quality of independently reviewed work. People without reviewed work get a neutral value."
+      "default_explanation": "The order uses declared skills, open tasks in this project and the quality of independently reviewed work. People without reviewed work get a neutral value.",
+      "member_status": {
+        "AVAILABLE": "Available",
+        "BUSY": "Busy"
+      }
     }
   },
   "comments": {

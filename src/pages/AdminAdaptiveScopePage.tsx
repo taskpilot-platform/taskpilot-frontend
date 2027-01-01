@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
-import { toast } from "react-toastify";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-context";
@@ -51,6 +50,7 @@ function ScopeWorkspace({ projectId, managerId }: { projectId: number; managerId
   const [data, setData] = useState<Loaded | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [done, setDone] = useState("");
   const [busy, setBusy] = useState(false);
   const [relearn, setRelearn] = useState(false);
   const [undoOpen, setUndoOpen] = useState(false);
@@ -95,22 +95,23 @@ function ScopeWorkspace({ projectId, managerId }: { projectId: number; managerId
   }, [refresh]);
 
   /** One write at a time. The page always shows what the server says afterwards, never its own guess. */
-  const run = async (action: () => Promise<unknown>, done: string) => {
+  const run = async (action: () => Promise<unknown>, message: string) => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setActionError(null);
+    setDone("");
     try {
       await action();
       if (!aliveRef.current) return;
-      toast.success(done);
+      setDone(message);
       setRelearn(false);
       setUndoOpen(false);
       await refresh();
     } catch (err) {
       if (!aliveRef.current) return;
-      const { message, outdated } = describe(err);
-      setActionError(message);
+      const { message: problem, outdated } = describe(err);
+      setActionError(problem);
       if (outdated) {
         setUndoOpen(false);
         await refresh();
@@ -132,7 +133,7 @@ function ScopeWorkspace({ projectId, managerId }: { projectId: number; managerId
 
   if (!data) {
     return (
-      <div className="mx-auto min-h-screen max-w-5xl space-y-6 p-4 sm:p-6 md:p-8">
+      <div className="mx-auto min-h-screen w-full max-w-5xl space-y-6 p-4 sm:p-6 md:p-8">
         {back}
         {loadError ? (
           <p role="alert" className="text-destructive">
@@ -236,8 +237,12 @@ function ScopeWorkspace({ projectId, managerId }: { projectId: number; managerId
   );
 
   return (
-    <div className="mx-auto min-h-screen max-w-5xl space-y-6 p-4 sm:p-6 md:p-8">
+    <div className="mx-auto min-h-screen w-full max-w-5xl space-y-6 p-4 sm:p-6 md:p-8">
       {back}
+      {/* The page itself shows the new step; this tells people who cannot see it. */}
+      <p role="status" className="sr-only">
+        {done}
+      </p>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{scope.managerName}</h1>
