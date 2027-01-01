@@ -778,7 +778,10 @@
         "AVAILABLE": "Đang làm việc",
         "BUSY": "Đang bận"
       }
-    }
+    },
+    "confirm_title": "Chờ bạn xác nhận",
+    "confirm_fallback": "Bạn có muốn thực hiện thay đổi này không?",
+    "confirm_details": "Xem dữ liệu sẽ gửi"
   },
   "comments": {
     "title": "Bình luận",

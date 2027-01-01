@@ -21,10 +21,12 @@ import {
   createAssignmentDraft,
   taskIdFromFormIntent,
   isTaskAssignmentForm,
+  recommendationOf,
 } from "./aiChatHelpers";
 import { markdownComponents } from "@/components/ai/markdownComponents";
 import { ThinkingAccordion } from "./ThinkingAccordion";
 import { PostToolProcessingRow } from "./ToolEventCard";
+import { RecommendationCard } from "./RecommendationCard";
 import { CombinedConfirmAndPlanCard, ConfirmationCardList } from "./CombinedConfirmAndPlanCard";
 import { DynamicFormRenderer } from "./DynamicFormRenderer";
 import { AssignmentRequestForm } from "./AssignmentRequestForm";
@@ -384,6 +386,9 @@ export function AiMessageItem({
     />
   );
 
+  // The same card as on the task page, so the two can be compared after the answer is complete
+  const recommendation = (msg.toolEvents ?? []).map(recommendationOf).filter((view) => view !== null).at(-1);
+
   return (
     <div className="flex gap-3.5 justify-start w-full group">
       <Avatar className="w-7 h-7 shrink-0 border border-primary/20 mt-0.5">
@@ -409,6 +414,7 @@ export function AiMessageItem({
             confirmPendingAction={confirmPendingAction}
             cancelPendingAction={cancelPendingAction}
           />
+          {recommendation && <div className="mt-3"><RecommendationCard view={recommendation} /></div>}
           {extras && <div className="mt-4 pt-3 border-t border-border/60">{extras}</div>}
         </div>
       </div>

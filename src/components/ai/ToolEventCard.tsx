@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
-import { AiActionButtons } from "./AiActionButtons";
-import type { ToolEvent, PendingActionConfirmation, RecommendationView } from "./aiChatTypes";
-import { formatFriendlyToolPayload, parseConfirmationResult, isRecommendationView } from "./aiChatHelpers";
+import type { ToolEvent, PendingActionConfirmation } from "./aiChatTypes";
+import { formatFriendlyToolPayload, parseConfirmationResult, recommendationOf } from "./aiChatHelpers";
+import { ConfirmationBox } from "./ConfirmationBox";
 import { TypewriterMarkdown } from "./TypewriterMarkdown";
 import { RecommendationCard } from "./RecommendationCard";
 
@@ -20,22 +20,10 @@ export function ToolEventCard({
 }) {
   // Arguments: hiển thị friendly, ẩn ID
   const formattedArgs = formatFriendlyToolPayload(tool.arguments);
-  // Result: hiển thị friendly, ẩn ID
-  const formattedResult = formatFriendlyToolPayload(tool.result);
   const confirmation = tool.confirmation ?? parseConfirmationResult(tool.result);
-
-  const recommendationView = useMemo<RecommendationView | null>(() => {
-    if (!tool.result) return null;
-    try {
-      const parsed = JSON.parse(tool.result);
-      if (isRecommendationView(parsed)) {
-        return parsed;
-      }
-    } catch {
-      // ignore
-    }
-    return null;
-  }, [tool.result]);
+  // Result: hiển thị friendly, ẩn ID. A proposal is shown by its own box, not as raw values.
+  const formattedResult = confirmation ? "" : formatFriendlyToolPayload(tool.result);
+  const recommendationView = recommendationOf(tool);
 
   return (
     <div className="font-mono text-[13px] my-1 group">
@@ -66,15 +54,8 @@ export function ToolEventCard({
 
       {/* Box Xác nhận vẫn giữ UI rõ ràng để user dễ click */}
       {confirmation && !hideConfirm && (
-        <div className="mt-3 ml-[18px] rounded-lg border border-amber-500/30 bg-amber-50/50 dark:bg-amber-950/20 overflow-hidden max-w-md">
-          <div className="flex items-center gap-2 px-3 pt-2 pb-1.5">
-            <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 text-[10px] font-black animate-pulse">!</span>
-            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-600/80 dark:text-amber-400/80">Yêu cầu xác nhận</span>
-          </div>
-          <div className="px-3 pb-2.5 text-[12.5px] font-semibold text-neutral-700 dark:text-neutral-300">
-            {confirmation.summary || "Bạn có muốn thực hiện thao tác ghi dữ liệu này không?"}
-          </div>
-          <AiActionButtons key={confirmation.actionId} confirmation={confirmation} onConfirm={onConfirmAction} onCancel={onCancelAction} />
+        <div className="mt-3 ml-[18px]">
+          <ConfirmationBox confirmation={confirmation} onConfirmAction={onConfirmAction} onCancelAction={onCancelAction} />
         </div>
       )}
     </div>

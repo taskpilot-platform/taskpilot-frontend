@@ -343,6 +343,16 @@ export function isRecommendationView(data: unknown): data is RecommendationView 
   );
 }
 
+/** The ranking a tool returned, when it was asked for one. */
+export function recommendationOf(tool: ToolEvent): RecommendationView | null {
+  try {
+    const parsed: unknown = JSON.parse(tool.result ?? "");
+    return isRecommendationView(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function recommendationFitText(candidate: RecommendedCandidateView): string {
   if (candidate.fitStatus === "MISSING_REQUIREMENTS") {
     return i18n.t("copilot.recommendation.skill_fit_missing_requirements");
