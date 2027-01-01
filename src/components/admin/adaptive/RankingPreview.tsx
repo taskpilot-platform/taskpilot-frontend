@@ -31,6 +31,8 @@ export function RankingPreview({ proposalId }: { proposalId: string }) {
     };
   }, [proposalId, taskId]);
 
+  const unskilled = preview ? preview.baseline.length - visible(preview.baseline).length : 0;
+
   return (
     <section className="space-y-3" data-testid="ranking-preview">
       <h2 className="font-semibold">{t("admin.adaptive.preview_title")}</h2>
@@ -67,11 +69,20 @@ export function RankingPreview({ proposalId }: { proposalId: string }) {
               testId="preview-learned"
             />
           </div>
-          <p className="text-xs text-muted-foreground">{t("admin.adaptive.preview_note")}</p>
+          <p className="text-xs text-muted-foreground">
+            {unskilled > 0 && `${t("admin.adaptive.preview_hidden", { count: unskilled })} `}
+            {t("admin.adaptive.preview_note")}
+          </p>
         </>
       )}
     </section>
   );
+}
+
+/** People with none of the required skills are ranked too, but they only make the change harder to see. */
+function visible(candidates: AdaptivePreviewCandidate[]) {
+  const suitable = candidates.filter((c) => c.fit > 0);
+  return suitable.length > 0 ? suitable : candidates;
 }
 
 interface OrderProps {
@@ -85,13 +96,11 @@ interface OrderProps {
 function Order({ title, candidates, previous, testId }: OrderProps) {
   const { t, i18n } = useTranslation();
   const rankBefore = new Map(previous?.map((c) => [c.userId, c.rank]));
-  // People with none of the required skills are ranked too, but they only make the change harder to see.
-  const suitable = candidates.filter((c) => c.fit > 0);
   return (
     <div>
       <h3 className="mb-1.5 text-sm font-medium text-muted-foreground">{title}</h3>
       <ol className="space-y-1" data-testid={testId}>
-        {(suitable.length > 0 ? suitable : candidates).slice(0, SHOWN).map((candidate) => {
+        {visible(candidates).slice(0, SHOWN).map((candidate) => {
           const gained = (rankBefore.get(candidate.userId) ?? candidate.rank) - candidate.rank;
           return (
             <li

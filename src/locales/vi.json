@@ -163,6 +163,7 @@
       "preview_free": "đang rảnh",
       "preview_tasks": "{{count}} việc đang giữ",
       "preview_up": "lên {{count}} bậc",
+      "preview_hidden": "Thứ hạng tính trên cả nhóm, đã ẩn {{count}} người không có kỹ năng cần.",
       "preview_note": "Chỉ để xem. Chưa giao việc cho ai.",
       "preview_empty": "Dự án không có công việc nào vừa chưa giao vừa ghi kỹ năng cần, nên chưa có gì để xem thử.",
       "history_title": "Lịch sử",

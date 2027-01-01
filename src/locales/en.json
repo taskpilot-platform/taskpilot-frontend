@@ -163,6 +163,7 @@
       "preview_free": "free",
       "preview_tasks": "open tasks: {{count}}",
       "preview_up": "up {{count}}",
+      "preview_hidden": "Ranks cover the whole team. Hidden because they have none of the needed skills: {{count}}.",
       "preview_note": "Only a preview. Nobody is assigned.",
       "preview_empty": "This project has no unassigned task that lists its required skills, so there is nothing to try yet.",
       "history_title": "History",

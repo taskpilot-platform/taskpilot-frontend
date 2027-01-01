@@ -291,6 +291,7 @@ describe("AdminAdaptiveScopePage", () => {
     const before = within(screen.getByTestId("preview-baseline")).getAllByRole("listitem");
     expect(before[0]).toHaveTextContent("Thảo Mai");
     expect(before, "people without any required skill are left out").toHaveLength(2);
+    expect(screen.getByTestId("ranking-preview")).toHaveTextContent("đã ẩn 1 người không có kỹ năng cần");
 
     fireEvent.change(within(screen.getByTestId("ranking-preview")).getByRole("combobox"), { target: { value: "30" } });
     await waitFor(() => expect(adminAdaptiveService.previewProposal).toHaveBeenLastCalledWith("p1", 30));
