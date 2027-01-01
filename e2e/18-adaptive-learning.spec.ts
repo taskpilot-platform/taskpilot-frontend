@@ -2,9 +2,12 @@ import { test, expect } from "./helpers/isolated-test";
 import type { Page } from "@playwright/test";
 import type {
   AdaptiveBatchProposalStatus,
-  AdaptiveDatasetQualityReport,
   AdaptiveProposalDetail,
   AdaptiveProposalListResponse,
+  AdaptiveRankingPreview,
+  AdaptiveScopeDetail,
+  AdaptiveScopePage,
+  AdaptiveScopeRow,
 } from "../src/types/admin";
 
 function makeJwt(sub: string, roleClaim: string): string {
@@ -29,32 +32,6 @@ async function seedAuth(page: Page, role: "ADMIN" | "USER") {
     },
     { access: token },
   );
-}
-
-function buildReport(): AdaptiveDatasetQualityReport {
-  return {
-    datasetVersion: "adaptive-dataset-v2",
-    scope: { projectId: 12, managerId: 3, heuristicMode: "BALANCED", page: 0, limit: 50 },
-    totalOutcomesEvaluated: 26,
-    eligibleSamplesCount: 25,
-    excludedSamplesCount: 1,
-    manualEvidenceCount: 0,
-    selfAttestedEvidenceCount: 0,
-    rejectedFeedbackCount: 0,
-    invalidatedOutcomesCount: 0,
-    legacyOutcomeCount: 0,
-    syntheticRowsCount: 1,
-    pendingJournalCount: 0,
-    failedJournalCount: 0,
-    exclusionBreakdown: { SYNTHETIC_EXCLUDED: 1 },
-    canonicalDatasetSha256: "a".repeat(64),
-    sufficientEvidenceForProposal: true,
-    minimumRequiredSamples: 25,
-    readinessStatus: "READY",
-    readinessMessage: "Sufficient eligible samples for adaptive batch proposal.",
-    generatedAt: "2026-12-15T00:00:00Z",
-    sampleRows: [],
-  };
 }
 
 const PROPOSAL_ID = "11111111-1111-1111-1111-111111111111";
@@ -205,6 +182,81 @@ function buildList(detail: AdaptiveProposalDetail | null, learningEnabled: boole
   };
 }
 
+function buildScope(detail: AdaptiveProposalDetail | null): AdaptiveScopeRow {
+  const live = detail && detail.status !== "SUPERSEDED" ? detail : null;
+  return {
+    projectId: 12,
+    projectName: "Website",
+    managerId: 3,
+    managerName: "Dana Manager",
+    managerEmail: "dana@taskpilot.local",
+    sampleCount: 25,
+    status: !live ? "READY" : live.activeInScope ? "ACTIVE" : "IN_REVIEW",
+    proposalId: live?.proposalId ?? null,
+    proposalStatus: live?.status ?? null,
+    lastDecisionAt: "2026-12-14T00:00:00Z",
+  };
+}
+
+const PREVIEW: AdaptiveRankingPreview = {
+  tasks: [{ taskId: 40, title: "Export report", requiredSkills: ["Java"] }],
+  task: { taskId: 40, title: "Export report", requiredSkills: ["Java"] },
+  baseline: [
+    { userId: 8, name: "Free Person", rank: 1, fit: 0.76, activeTasks: 0 },
+    { userId: 9, name: "Skilled Person", rank: 2, fit: 1, activeTasks: 2 },
+  ],
+  learned: [
+    { userId: 9, name: "Skilled Person", rank: 1, fit: 1, activeTasks: 2 },
+    { userId: 8, name: "Free Person", rank: 2, fit: 0.76, activeTasks: 0 },
+  ],
+};
+
+const ok = (data: unknown) => ({ json: { status: 200, message: "OK", data } });
+
+/** Answers every read from the current proposal; `write` may answer a POST first. */
+async function mockAdmin(
+  page: Page,
+  world: { detail: AdaptiveProposalDetail | null; enabled?: boolean },
+  write?: (action: string) => { status?: number; json: unknown } | null,
+) {
+  const enabled = world.enabled ?? true;
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const answer = request.method() === "POST" ? write?.(path.split("/").at(-1) ?? "") : null;
+    if (answer) return route.fulfill(answer);
+    if (path.endsWith("/users/me")) {
+      return route.fulfill(
+        ok({ id: 1, email: "admin@taskpilot.local", fullName: "System Admin", role: "ADMIN", status: "AVAILABLE" }),
+      );
+    }
+    if (path.includes("/notifications/my/stream")) {
+      return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: "" });
+    }
+    if (path.endsWith("/adaptive/scopes")) {
+      const row = buildScope(world.detail);
+      const counts = { READY: 0, IN_REVIEW: 0, ACTIVE: 0, NO_CHANGE: 0, INSUFFICIENT: 0, ALL: 1, [row.status]: 1 };
+      return route.fulfill(
+        ok({
+          learningEnabled: enabled, minimumSamples: 20, counts, items: [row], page: 0, size: 10, totalElements: 1, totalPages: 1,
+        } satisfies AdaptiveScopePage),
+      );
+    }
+    if (path.endsWith("/adaptive/scopes/12/3")) {
+      return route.fulfill(
+        ok({
+          scope: buildScope(world.detail), learningEnabled: enabled, minimumSamples: 20, minimumHoldout: 5,
+          split: { cutoffAt: "2026-12-10T00:00:00Z", trainCount: 20, holdoutCount: 5 },
+        } satisfies AdaptiveScopeDetail),
+      );
+    }
+    if (path.endsWith("/preview")) return route.fulfill(ok(PREVIEW));
+    if (path.endsWith(`/proposals/${PROPOSAL_ID}`)) return route.fulfill(ok(world.detail));
+    if (path.endsWith("/adaptive/proposals")) return route.fulfill(ok(buildList(world.detail, enabled)));
+    return route.fulfill(ok(0));
+  });
+}
+
 test.describe("P9 Adaptive Batch Learning Admin UI (isolated CI mock)", () => {
   test("blocks non-admin USER from /admin/adaptive and does not call admin adaptive APIs", async ({ page }) => {
     await seedAuth(page, "USER");
@@ -239,149 +291,60 @@ test.describe("P9 Adaptive Batch Learning Admin UI (isolated CI mock)", () => {
     expect(adminRequests).toHaveLength(0);
   });
 
-  test("renders feature-flag OFF state cleanly without generic 500 error", async ({ page }) => {
+  test("stays readable but locks actions while learning is off", async ({ page }) => {
     await seedAuth(page, "ADMIN");
-
-    await page.route("**/api/v1/**", async (route) => {
-      const url = route.request().url();
-      if (url.endsWith("/api/v1/users/me")) {
-        await route.fulfill({
-          json: {
-            status: 200,
-            message: "OK",
-            data: { id: 1, email: "admin@taskpilot.local", fullName: "System Admin", role: "ADMIN", status: "AVAILABLE" },
-          },
-        });
-        return;
-      }
-      if (url.includes("/api/v1/admin/ai/adaptive/dataset-report")) {
-        await route.fulfill({ json: { status: 200, message: "OK", data: buildReport() } });
-        return;
-      }
-      if (url.includes("/api/v1/admin/ai/adaptive/proposals")) {
-        await route.fulfill({ json: { status: 200, message: "OK", data: buildList(null, false) } });
-        return;
-      }
-      if (url.includes("/notifications/my/stream")) {
-        await route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: "" });
-        return;
-      }
-      await route.fulfill({ json: { status: 200, message: "OK", data: 0 } });
-    });
+    await mockAdmin(page, { detail: null, enabled: false });
 
     await page.goto("/admin/adaptive");
-    await expect(page.getByTestId("adaptive-flag-off-banner")).toBeVisible();
-    await expect(page.getByTestId("adaptive-generate-proposal-btn")).toBeDisabled();
-    await expect(page.getByTestId("adaptive-p9-error-banner")).toHaveCount(0);
+    await expect(page.getByTestId("adaptive-flag-off")).toBeVisible();
+    await page.getByRole("link", { name: "Open Dana Manager, Website" }).click();
+
+    await expect(page.getByTestId("adaptive-flag-off")).toBeVisible();
+    await expect(page.getByTestId("learn")).toBeDisabled();
   });
 
-  test("supports explicit approve -> activate -> rollback lifecycle and handles 409 stale-version refresh", async ({
-    page,
-  }) => {
+  test("approves after a stale-version reload, activates, previews the change and undoes it", async ({ page }) => {
     await seedAuth(page, "ADMIN");
-
-    let currentDetail = buildDetail("REVIEWABLE", 1, 0, false);
-    let approveAttempt = 0;
-
-    await page.route("**/api/v1/**", async (route) => {
-      const req = route.request();
-      const url = req.url();
-      if (url.endsWith("/api/v1/users/me")) {
-        await route.fulfill({
+    const world: { detail: AdaptiveProposalDetail | null } = { detail: buildDetail("REVIEWABLE", 1, 0, false) };
+    let approvals = 0;
+    await mockAdmin(page, world, (action) => {
+      if (action === "approve" && ++approvals === 1) {
+        world.detail = buildDetail("REVIEWABLE", 2, 0, false);
+        return {
+          status: 409,
           json: {
-            status: 200,
-            message: "OK",
-            data: { id: 1, email: "admin@taskpilot.local", fullName: "System Admin", role: "ADMIN", status: "AVAILABLE" },
-          },
-        });
-        return;
-      }
-      if (url.includes("/api/v1/admin/ai/adaptive/dataset-report")) {
-        await route.fulfill({ json: { status: 200, message: "OK", data: buildReport() } });
-        return;
-      }
-      if (url.endsWith("/approve") && req.method() === "POST") {
-        approveAttempt += 1;
-        if (approveAttempt === 1) {
-          currentDetail = buildDetail("REVIEWABLE", 2, 0, false);
-          await route.fulfill({
             status: 409,
-            json: {
-              status: 409,
-              message: "Stale proposal version",
-              data: { errorCode: "STALE_PROPOSAL_VERSION", params: { expectedVersion: 1, actualVersion: 2 } },
-            },
-          });
-          return;
-        }
-        currentDetail = buildDetail("APPROVED", 3, 0, false);
-        await route.fulfill({ json: { status: 200, message: "OK", data: currentDetail } });
-        return;
-      }
-      if (url.endsWith("/activate") && req.method() === "POST") {
-        currentDetail = buildDetail("ACTIVE", 4, 1, true);
-        await route.fulfill({ json: { status: 200, message: "OK", data: currentDetail } });
-        return;
-      }
-      if (url.endsWith("/scopes/rollback") && req.method() === "POST") {
-        currentDetail = buildDetail("SUPERSEDED", 5, 2, false);
-        await route.fulfill({
-          json: {
-            status: 200,
-            message: "OK",
-            data: {
-              scope: buildList(currentDetail, true).scope,
-              targetProposal: null,
-            },
+            message: "Stale proposal version",
+            data: { errorCode: "STALE_PROPOSAL_VERSION", params: { expectedVersion: 1, actualVersion: 2 } },
           },
-        });
-        return;
+        };
       }
-      if (url.includes(`/api/v1/admin/ai/adaptive/proposals/${PROPOSAL_ID}`)) {
-        await route.fulfill({ json: { status: 200, message: "OK", data: currentDetail } });
-        return;
-      }
-      if (url.includes("/api/v1/admin/ai/adaptive/proposals")) {
-        await route.fulfill({ json: { status: 200, message: "OK", data: buildList(currentDetail, true) } });
-        return;
-      }
-      if (url.includes("/notifications/my/stream")) {
-        await route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: "" });
-        return;
-      }
-      await route.fulfill({ json: { status: 200, message: "OK", data: 0 } });
+      if (action === "approve") world.detail = buildDetail("APPROVED", 3, 0, false);
+      if (action === "activate") world.detail = buildDetail("ACTIVE", 4, 1, true);
+      if (action === "rollback") world.detail = buildDetail("SUPERSEDED", 5, 2, false);
+      return ok(world.detail);
     });
 
-    await page.goto("/admin/adaptive");
-    await page.getByTestId("adaptive-project-filter").fill("12");
-    await page.getByTestId("adaptive-manager-filter").fill("3");
-    await page.getByTestId(`select-proposal-btn-${PROPOSAL_ID}`).click();
-    await expect(page.getByTestId("adaptive-proposal-detail")).toBeVisible();
-    await expect(page.getByTestId("detail-status-badge")).toHaveText("Reviewable");
+    await page.goto("/admin/adaptive?status=ALL");
+    await page.getByRole("link", { name: "Open Dana Manager, Website" }).click();
+    await expect(page.getByTestId("check-result")).toHaveText("2/5 → 5/5");
+    await expect(page.getByTestId("preview-learned").getByRole("listitem").first()).toContainText("Skilled Person");
 
-    // First approve triggers 409 stale-version -> error banner + auto-refresh to version 2
-    await page.getByTestId("adaptive-approve-reason-input").fill("Verified holdout improvement");
-    await page.getByTestId("adaptive-approve-btn").click();
-    await page.getByTestId("adaptive-approve-confirm-btn").click();
-    await expect(page.getByTestId("adaptive-p9-error-banner")).toContainText("v1");
-    await expect(page.getByTestId("adaptive-p9-error-banner")).toContainText("v2");
+    await page.getByTestId("approve").click();
+    await expect(page.getByRole("alert").filter({ hasText: "updated elsewhere" })).toBeVisible();
+    await page.getByTestId("approve").click();
+    await expect(page.getByTestId("weights-in-use")).toHaveText("Using baseline weights");
 
-    // Second approve after 409 refresh requires re-entering reason and explicit confirmation (does NOT auto-activate!)
-    await page.getByTestId("adaptive-approve-reason-input").fill("Re-verified v2 holdout improvement");
-    await page.getByTestId("adaptive-approve-btn").click();
-    await page.getByTestId("adaptive-approve-confirm-btn").click();
-    await expect(page.getByTestId("detail-status-badge")).toHaveText("Approved");
-    await expect(page.getByTestId("adaptive-activate-btn")).toBeVisible();
+    await page.getByTestId("activate").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Activate", exact: true }).click();
+    await expect(page.getByTestId("weights-in-use")).toHaveText("Using learned weights");
 
-    // Explicit activate confirmation
-    await page.getByTestId("adaptive-activate-btn").click();
-    await page.getByTestId("adaptive-activate-confirm-btn").click();
-    await expect(page.getByTestId("detail-status-badge")).toHaveText("Active");
+    await page.getByTestId("undo").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.getByTestId("weights-in-use")).toHaveText("Using baseline weights");
+    await expect(page.getByTestId("learn")).toBeEnabled();
 
-    // Explicit rollback to baseline
-    await page.getByTestId("adaptive-rollback-reason-input").fill("Restore baseline weights");
-    await page.getByTestId("adaptive-rollback-btn").click();
-    await page.getByTestId("adaptive-rollback-confirm-btn").click();
-    await expect(page.getByTestId("detail-status-badge")).toHaveText("Superseded");
+    await page.getByRole("link", { name: "Back to the list" }).click();
+    await expect(page).toHaveURL(/\/admin\/adaptive\?status=ALL$/);
   });
 });
