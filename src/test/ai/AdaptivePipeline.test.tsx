@@ -4,10 +4,7 @@ import { I18nextProvider } from "react-i18next";
 import i18n from "@/lib/i18n";
 import { RecommendationCard } from "@/components/ai/RecommendationCard";
 import type { RecommendationView } from "@/components/ai/aiChatTypes";
-import AdminAdaptiveReportPage from "@/pages/AdminAdaptiveReportPage";
 import { aiService } from "@/services/ai.service";
-import { adminAdaptiveService } from "@/services/admin.service";
-import type { AdaptiveDatasetQualityReport } from "@/types/admin";
 
 describe("P8 Adaptive frontend components", () => {
   beforeEach(async () => {
@@ -162,108 +159,6 @@ describe("P8 Adaptive frontend components", () => {
         expectedTaskVersion: 1,
       });
       expect(screen.getByTestId("decision-recorded-banner")).toHaveTextContent(/rejected without assignment/i);
-    });
-  });
-
-  it("renders AdminAdaptiveReportPage insufficient data warning, hash, counts, and exclusions", async () => {
-    const sampleReport: AdaptiveDatasetQualityReport = {
-      datasetVersion: "dataset-v2",
-      scope: { projectId: 12, managerId: null, heuristicMode: "BALANCED", page: 0, limit: 50 },
-      totalOutcomesEvaluated: 5,
-      eligibleSamplesCount: 2,
-      excludedSamplesCount: 3,
-      manualEvidenceCount: 1,
-      selfAttestedEvidenceCount: 1,
-      rejectedFeedbackCount: 1,
-      invalidatedOutcomesCount: 0,
-      legacyOutcomeCount: 0,
-      syntheticRowsCount: 0,
-      pendingJournalCount: 0,
-      failedJournalCount: 0,
-      exclusionBreakdown: { MANUAL_ASSIGNMENT_NO_DECISION: 1, SELF_ATTESTED_SEPARATED: 1, REJECTED_FEEDBACK_NO_PAIR: 1 },
-      canonicalDatasetSha256: "deadbeef1234567890",
-      sufficientEvidenceForProposal: false,
-      minimumRequiredSamples: 20,
-      readinessStatus: "INSUFFICIENT_EVIDENCE",
-      readinessMessage: "Only 2 verified samples available; minimum 20 required.",
-      generatedAt: "2026-11-19T00:00:00Z",
-      sampleRows: [
-        {
-          rowId: "v2:10",
-          snapshotId: "snap-1",
-          decisionId: "dec-1",
-          taskId: 90,
-          projectId: 12,
-          managerId: 3,
-          heuristicMode: "BALANCED",
-          scoringModelVersion: "project-ranking-v1",
-          presentationContractVersion: "allowlisted-view-v3",
-          weightVersion: "baseline-v1",
-          selectedCandidateId: 44,
-          recommendedCandidateId: 44,
-          decisionType: "ACCEPTED",
-          selectedCandidateFit: 0.9,
-          selectedCandidateLoad: 1,
-          selectedCandidatePerformance: 0.85,
-          selectedCandidatePerformanceStatus: "MEASURED",
-          candidates: [
-            {
-              candidateId: 44,
-              fit: 0.9,
-              load: 1,
-              performanceInput: 0.85,
-              performanceStatus: "MEASURED",
-              recommended: true,
-              selected: true,
-            },
-          ],
-          outcomeDiagnostics: {
-            outcomeId: "rev-out-10-v1",
-            evaluationId: 10,
-            evaluationVersion: 1,
-            evidenceStatus: "INDEPENDENT_ACCEPTED",
-            qualityRating: 4,
-            rubricVersion: "quality-v1",
-            onTime: true,
-            timelinessStatus: "ON_TIME",
-            acceptedSubmittedAt: "2026-11-18T10:00:00Z",
-            reviewedAt: "2026-11-18T12:00:00Z",
-            commitmentDueAt: "2026-11-19T00:00:00Z",
-          },
-        },
-      ],
-    };
-
-    const getSpy = vi
-      .spyOn(adminAdaptiveService, "getDatasetReport")
-      .mockResolvedValue({ data: sampleReport } as never);
-
-    render(
-      <I18nextProvider i18n={i18n}>
-        <AdminAdaptiveReportPage />
-      </I18nextProvider>,
-    );
-
-    await waitFor(() => {
-      expect(getSpy).toHaveBeenCalled();
-      expect(screen.getByTestId("adaptive-readiness-banner")).toHaveTextContent(/2 \/ 20/);
-      expect(screen.getByTestId("adaptive-dataset-hash")).toHaveTextContent("deadbeef1234567890");
-      expect(screen.getByTestId("stat-eligible")).toHaveTextContent("2");
-      expect(screen.getByTestId("stat-excluded")).toHaveTextContent("3");
-      expect(screen.getByTestId("adaptive-exclusions-list")).toHaveTextContent("MANUAL_ASSIGNMENT_NO_DECISION: 1");
-    });
-
-    fireEvent.change(screen.getByTestId("adaptive-project-filter"), { target: { value: "12" } });
-    fireEvent.click(screen.getByTestId("adaptive-apply-filters-btn"));
-
-    await waitFor(() => {
-      expect(getSpy).toHaveBeenLastCalledWith({
-        projectId: 12,
-        managerId: undefined,
-        mode: undefined,
-        page: 0,
-        limit: 50,
-      });
     });
   });
 });

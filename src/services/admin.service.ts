@@ -4,6 +4,11 @@ import type {
   AdaptiveApiErrorInfo,
   AdaptiveProposalDetail,
   AdaptiveProposalListResponse,
+  AdaptiveProjectOption,
+  AdaptiveRankingPreview,
+  AdaptiveScopeDetail,
+  AdaptiveScopePage,
+  AdaptiveScopeStatus,
   ActivateAdaptiveProposalRequest,
   AdminUserResponse,
   AdminCreateUserRequest,
@@ -90,6 +95,32 @@ export const adminSettingsService = {
 };
 
 export const adminAdaptiveService = {
+  listScopes: (params: {
+    status?: AdaptiveScopeStatus;
+    q?: string;
+    projectId?: number;
+    page: number;
+    size: number;
+  }) =>
+    api.get<AdaptiveScopePage>("/v1/admin/ai/adaptive/scopes", {
+      page: params.page,
+      size: params.size,
+      ...(params.status ? { status: params.status } : {}),
+      ...(params.q?.trim() ? { q: params.q.trim() } : {}),
+      ...(params.projectId != null ? { projectId: params.projectId } : {}),
+    }),
+  searchScopeProjects: (q: string) =>
+    api.get<AdaptiveProjectOption[]>(
+      "/v1/admin/ai/adaptive/scopes/projects",
+      q.trim() ? { q: q.trim() } : undefined,
+    ),
+  getScope: (projectId: number, managerId: number) =>
+    api.get<AdaptiveScopeDetail>(`/v1/admin/ai/adaptive/scopes/${projectId}/${managerId}`),
+  previewProposal: (proposalId: string, taskId?: number) =>
+    api.get<AdaptiveRankingPreview>(
+      `/v1/admin/ai/adaptive/proposals/${encodeURIComponent(proposalId)}/preview`,
+      taskId != null ? { taskId } : undefined,
+    ),
   getDatasetReport: (params?: {
     projectId?: number;
     managerId?: number;

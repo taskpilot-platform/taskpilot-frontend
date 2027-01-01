@@ -310,7 +310,7 @@ export default function TaskDetailPage() {
                     }}
                   >
                     <Sparkles className="h-3.5 w-3.5 mr-1.5" />
-                    {recommending ? "..." : "Recommend Assignee"}
+                    {recommending ? t("copilot.recommendation.requesting") : t("copilot.recommendation.request")}
                   </Button>
                 </div>
                 {recommendationView && <RecommendationCard view={recommendationView} />}

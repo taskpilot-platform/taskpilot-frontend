@@ -404,3 +404,65 @@ export interface AdaptiveApiErrorInfo {
   status: number | null;
   fallbackMessage: string;
 }
+
+export type AdaptiveScopeStatus = "READY" | "IN_REVIEW" | "ACTIVE" | "NO_CHANGE" | "INSUFFICIENT";
+
+/** One manager of one project; the server learns separately for each of them. */
+export interface AdaptiveScopeRow {
+  projectId: number;
+  projectName: string;
+  managerId: number;
+  managerName: string;
+  managerEmail: string;
+  sampleCount: number;
+  status: AdaptiveScopeStatus;
+  proposalId: string | null;
+  proposalStatus: AdaptiveBatchProposalStatus | null;
+  lastDecisionAt: string | null;
+}
+
+export interface AdaptiveScopePage {
+  learningEnabled: boolean;
+  minimumSamples: number;
+  counts: Record<AdaptiveScopeStatus | "ALL", number>;
+  items: AdaptiveScopeRow[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface AdaptiveProjectOption {
+  projectId: number;
+  name: string;
+}
+
+export interface AdaptiveScopeDetail {
+  scope: AdaptiveScopeRow;
+  learningEnabled: boolean;
+  minimumSamples: number;
+  minimumHoldout: number;
+  /** Learn from decisions up to cutoffAt, check on the newer ones. holdoutCount 0 means the check has to wait. */
+  split: { cutoffAt: string; trainCount: number; holdoutCount: number };
+}
+
+export interface AdaptiveOpenTask {
+  taskId: number;
+  title: string;
+  requiredSkills: string[];
+}
+
+export interface AdaptivePreviewCandidate {
+  userId: number;
+  name: string;
+  rank: number;
+  fit: number;
+  activeTasks: number;
+}
+
+export interface AdaptiveRankingPreview {
+  tasks: AdaptiveOpenTask[];
+  task: AdaptiveOpenTask | null;
+  baseline: AdaptivePreviewCandidate[];
+  learned: AdaptivePreviewCandidate[];
+}

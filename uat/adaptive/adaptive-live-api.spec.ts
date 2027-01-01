@@ -104,11 +104,14 @@ test.describe("P9 Adaptive Batch Learning — Real Live-API UAT (NO mocks, isola
 
     // 1a. Insufficient readiness state (<20 samples)
     await setBrowserSession(page, adminJwt);
-    await page.goto("/admin/adaptive");
-    await page.getByTestId("adaptive-project-filter").fill(String(manifest.scopes.insufficient.projectId));
-    await page.getByTestId("adaptive-manager-filter").fill(String(manifest.scopes.insufficient.managerId));
-    await page.getByTestId("adaptive-mode-filter").selectOption("BALANCED");
-    await expect(page.getByTestId("adaptive-readiness-banner")).toContainText("4 / 20");
+    const scopeUrl = (scope: { projectId: number; managerId: number }) => `/admin/adaptive/${scope.projectId}/${scope.managerId}`;
+    await page.goto(`/admin/adaptive?status=ALL&q=${encodeURIComponent(manifest.users.pm1.email)}`);
+    await expect(
+      page.getByTestId(`scope-${manifest.scopes.insufficient.projectId}-${manifest.scopes.insufficient.managerId}`),
+    ).toContainText("4 of 20");
+    await page.goto(scopeUrl(manifest.scopes.insufficient));
+    await expect(page.getByTestId("not-enough")).toContainText("Decisions still needed: 16");
+    await expect(page.getByTestId("learn")).toHaveCount(0);
     screenshots.push(
       await captureWithUatBanner(
         page,
@@ -118,13 +121,9 @@ test.describe("P9 Adaptive Batch Learning — Real Live-API UAT (NO mocks, isola
     );
 
     // 1b. No-Improvement scope (baseline already optimal -> NO_IMPROVEMENT, approve blocked)
-    await page.getByTestId("adaptive-project-filter").fill(String(manifest.scopes.noImprovement.projectId));
-    await page.getByTestId("adaptive-manager-filter").fill(String(manifest.scopes.noImprovement.managerId));
-    await page.getByTestId("adaptive-mode-filter").selectOption("BALANCED");
-    await page.getByTestId(`select-proposal-btn-${manifest.scopes.noImprovement.proposalId}`).click();
-    await expect(page.getByTestId("adaptive-proposal-detail")).toBeVisible();
-    await expect(page.getByTestId("detail-status-badge")).toHaveText("No Improvement");
-    await expect(page.getByTestId("adaptive-approve-btn")).toHaveCount(0);
+    await page.goto(scopeUrl(manifest.scopes.noImprovement));
+    await expect(page.getByTestId("no-change")).toContainText("Nothing to change");
+    await expect(page.getByTestId("approve")).toHaveCount(0);
     screenshots.push(
       await captureWithUatBanner(
         page,
@@ -139,22 +138,16 @@ test.describe("P9 Adaptive Batch Learning — Real Live-API UAT (NO mocks, isola
     };
 
     // 2. Scope 1 (Improvement): Generate frozen proposal + Evaluate Holdout -> REVIEWABLE
-    await page.getByTestId("adaptive-project-filter").fill(String(manifest.scopes.improvement.projectId));
-    await page.getByTestId("adaptive-manager-filter").fill(String(manifest.scopes.improvement.managerId));
-    await page.getByTestId("adaptive-mode-filter").selectOption("BALANCED");
-    await expect(page.getByTestId("adaptive-readiness-banner")).toContainText("25 / 20");
+    await page.goto(scopeUrl(manifest.scopes.improvement));
+    await expect(page.getByText("Learn from 20 earlier decisions")).toBeVisible();
+    await page.getByTestId("learn").click();
+    await page.getByTestId("check").click();
+    await expect(page.getByTestId("check-result")).toContainText("0/5 → 5/5");
+    await expect(page.getByTestId("weight-comparison")).toBeVisible();
 
-    await page.getByTestId("adaptive-cutoff-input").fill(manifest.cutoffAt);
-    await page.getByTestId("adaptive-generate-proposal-btn").click();
-    await expect(page.getByTestId("adaptive-proposal-detail")).toBeVisible();
-    await expect(page.getByTestId("detail-status-badge")).toHaveText("Waiting Validation");
-
-    await page.getByTestId("adaptive-eval-as-of-input").fill(manifest.evalAsOf);
-    await page.getByTestId("adaptive-evaluate-btn").click();
-    await expect(page.getByTestId("detail-status-badge")).toHaveText("Reviewable");
-    await expect(page.getByTestId("detail-weights-table")).toBeVisible();
-    await expect(page.getByTestId("detail-train-metrics")).toBeVisible();
-    await expect(page.getByTestId("detail-val-metrics")).toBeVisible();
+    // The preview must name the same people as the real suggestions before and after activation below.
+    await expect(page.getByTestId("preview-baseline").getByRole("listitem").first()).toContainText(manifest.users.candLight.fullName);
+    await expect(page.getByTestId("preview-learned").getByRole("listitem").first()).toContainText(manifest.users.candFit.fullName);
 
     // Fetch real evaluated proposal JSON via real HTTP API for assertions manifest
     const listRes = await fetch(
@@ -201,7 +194,6 @@ test.describe("P9 Adaptive Batch Learning — Real Live-API UAT (NO mocks, isola
       validationManifestSha256: detailJson.data.validationManifestSha256,
     };
 
-    await page.getByTestId("adaptive-proposal-detail").scrollIntoViewIfNeeded();
     screenshots.push(
       await captureWithUatBanner(
         page,
@@ -234,24 +226,13 @@ test.describe("P9 Adaptive Batch Learning — Real Live-API UAT (NO mocks, isola
 
     // 4. Explicit Approve (does NOT auto-activate) -> Explicit Activate (as Admin)
     await setBrowserSession(page, adminJwt);
-    await page.goto("/admin/adaptive");
-    await page.getByTestId("adaptive-project-filter").fill(String(manifest.scopes.improvement.projectId));
-    await page.getByTestId("adaptive-manager-filter").fill(String(manifest.scopes.improvement.managerId));
-    await page.getByTestId("adaptive-mode-filter").selectOption("BALANCED");
-    await page.getByTestId(`select-proposal-btn-${proposal1Id}`).click();
-    await expect(page.getByTestId("detail-status-badge")).toHaveText("Reviewable");
+    await page.goto(scopeUrl(manifest.scopes.improvement));
+    await page.getByTestId("approve").click();
+    await expect(page.getByTestId("weights-in-use")).toHaveText("Using baseline weights");
 
-    await page.getByTestId("adaptive-approve-reason-input").fill("UAT verified holdout Top-1 and MRR gain");
-    await page.getByTestId("adaptive-approve-btn").click();
-    await page.getByTestId("adaptive-approve-confirm-btn").click();
-    await expect(page.getByTestId("detail-status-badge")).toHaveText("Approved");
-    await expect(page.getByTestId("detail-active-badge")).toHaveCount(0);
-
-    await page.getByTestId("adaptive-activate-btn").click();
-    await page.getByTestId("adaptive-activate-confirm-btn").click();
-    await expect(page.getByTestId("detail-status-badge")).toHaveText("Active");
-    await expect(page.getByTestId("detail-active-badge")).toBeVisible();
-    await page.getByTestId("adaptive-proposal-detail").scrollIntoViewIfNeeded();
+    await page.getByTestId("activate").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Activate", exact: true }).click();
+    await expect(page.getByTestId("weights-in-use")).toHaveText("Using learned weights");
     screenshots.push(
       await captureWithUatBanner(
         page,
@@ -286,15 +267,10 @@ test.describe("P9 Adaptive Batch Learning — Real Live-API UAT (NO mocks, isola
 
     // 6. Rollback to baseline restores baseline ranking on the exact same live candidate-state fixture
     await setBrowserSession(page, adminJwt);
-    await page.goto("/admin/adaptive");
-    await page.getByTestId("adaptive-project-filter").fill(String(manifest.scopes.improvement.projectId));
-    await page.getByTestId("adaptive-manager-filter").fill(String(manifest.scopes.improvement.managerId));
-    await page.getByTestId("adaptive-mode-filter").selectOption("BALANCED");
-    await page.getByTestId(`select-proposal-btn-${proposal1Id}`).click();
-    await page.getByTestId("adaptive-rollback-reason-input").fill("UAT verify rollback restores baseline");
-    await page.getByTestId("adaptive-rollback-btn").click();
-    await page.getByTestId("adaptive-rollback-confirm-btn").click();
-    await expect(page.getByTestId("adaptive-scope-summary")).toContainText("baseline-v1");
+    await page.goto(scopeUrl(manifest.scopes.improvement));
+    await page.getByTestId("undo").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.getByTestId("weights-in-use")).toHaveText("Using baseline weights");
 
     await setBrowserSession(page, pm1Jwt);
     await page.goto(taskUrl);
@@ -375,13 +351,11 @@ test.describe("P9 Adaptive Batch Learning — Real Live-API UAT (NO mocks, isola
 
     // Capture INVALIDATED UI state in Admin Adaptive page
     await setBrowserSession(page, adminJwt);
-    await page.goto("/admin/adaptive");
-    await page.getByTestId("adaptive-project-filter").fill(String(manifest.scopes.improvement.projectId));
-    await page.getByTestId("adaptive-manager-filter").fill(String(manifest.scopes.improvement.managerId));
-    await page.getByTestId("adaptive-mode-filter").selectOption("BALANCED");
-    await page.getByTestId(`select-proposal-btn-${proposal1Id}`).click();
-    await expect(page.getByTestId("detail-status-badge")).toHaveText("Invalidated");
-    await expect(page.getByTestId("detail-invalidation-banner")).toBeVisible();
+    await page.goto(scopeUrl(manifest.scopes.improvement));
+    await expect(page.getByText("The previous proposal became invalid because its learning data changed.")).toBeVisible();
+    await expect(page.getByTestId("weights-in-use")).toHaveText("Using baseline weights");
+    await page.getByTestId("history").getByText("History").click();
+    await expect(page.getByTestId("history")).toContainText("Invalid");
     screenshots.push(
       await captureWithUatBanner(
         page,

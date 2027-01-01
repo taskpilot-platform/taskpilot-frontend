@@ -10,6 +10,10 @@ import type {
 } from "./aiChatTypes";
 import { formatShortWeightVersion, notifyTaskMutation, recommendationFitText, recommendationPerformanceText } from "./aiChatHelpers";
 
+/** What the server sends, in English only, when no AI model answered in time. */
+const SERVER_DEFAULT_EXPLANATION =
+  "Ranking uses declared skills, active tasks in this project, and independently reviewed work. Quality uses a neutral value when no reviewed evidence is available.";
+
 export function RecommendationCard({
   view,
   onDecisionRecorded,
@@ -131,7 +135,11 @@ export function RecommendationCard({
             <Info className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
             {t("copilot.recommendation.ai_explanation_label")}
           </div>
-          <p className="whitespace-pre-line">{view.aiExplanation}</p>
+          <p className="whitespace-pre-line">
+            {view.aiExplanation === SERVER_DEFAULT_EXPLANATION
+              ? t("copilot.recommendation.default_explanation")
+              : view.aiExplanation}
+          </p>
         </div>
       )}
 

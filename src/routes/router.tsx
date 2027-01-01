@@ -39,7 +39,8 @@ const TaskLinkResolverPage = lazy(() => import("@/pages/TaskLinkResolverPage"));
 const AdminUsersPage = lazy(() => import("@/pages/AdminUsersPage"));
 const AdminGlobalSkillsPage = lazy(() => import("@/pages/AdminGlobalSkillsPage"));
 const AdminSettingsPage = lazy(() => import("@/pages/AdminSettingsPage"));
-const AdminAdaptiveReportPage = lazy(() => import("@/pages/AdminAdaptiveReportPage"));
+const AdminAdaptivePage = lazy(() => import("@/pages/AdminAdaptivePage"));
+const AdminAdaptiveScopePage = lazy(() => import("@/pages/AdminAdaptiveScopePage"));
 const AiChatPage = lazy(() => import("@/pages/AiChatPage"));
 const NotificationsPage = lazy(() => import("@/pages/NotificationsPage"));
 const CommentsPage = lazy(() => import("@/pages/CommentsPage"));
@@ -242,7 +243,15 @@ export const router = createBrowserRouter([
         path: "/admin/adaptive",
         element: (
           <AdminRoute>
-            {withSuspense(<AdminAdaptiveReportPage />)}
+            {withSuspense(<AdminAdaptivePage />)}
+          </AdminRoute>
+        ),
+      },
+      {
+        path: "/admin/adaptive/:projectId/:managerId",
+        element: (
+          <AdminRoute>
+            {withSuspense(<AdminAdaptiveScopePage />)}
           </AdminRoute>
         ),
       },
