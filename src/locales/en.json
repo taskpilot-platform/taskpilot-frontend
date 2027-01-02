@@ -778,7 +778,10 @@
         "AVAILABLE": "Available",
         "BUSY": "Busy"
       }
-    }
+    },
+    "confirm_title": "Waiting for your confirmation",
+    "confirm_fallback": "Do you want to make this change?",
+    "confirm_details": "Show what will be sent"
   },
   "comments": {
     "title": "Comments",

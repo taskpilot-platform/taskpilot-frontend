@@ -8,7 +8,7 @@ import { isSkillFieldName } from "./aiChatHelpers";
 import { SkillSelect } from "./AssignmentRequestForm";
 import { getDynamicFieldValue } from "@/components/ai/dynamicFormValues";
 import { CreateTaskConfirmCard } from "./CreateTaskConfirmCard";
-import { ToolEventCard } from "./ToolEventCard";
+import { ConfirmationBox } from "./ConfirmationBox";
 
 export function CombinedConfirmAndPlanCard({
   formKey,
@@ -342,13 +342,9 @@ export function ConfirmationCardList({
             onCancelAction={onCancelAction}
           />
         ) : (
-          <ToolEventCard
+          <ConfirmationBox
             key={confirmation.actionId}
-            tool={{
-              name: confirmation.toolName || "pendingAction",
-              confirmation,
-              result: JSON.stringify({ confirmationRequired: true, ...confirmation }),
-            }}
+            confirmation={confirmation}
             onConfirmAction={onConfirmAction}
             onCancelAction={onCancelAction}
           />
