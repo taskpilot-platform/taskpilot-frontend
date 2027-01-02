@@ -162,24 +162,25 @@ export function useAiChatStream({
     isFinalizingRef.current = false;
   }, [clearTypewriter]);
 
-  const finalizeSessionStream = async (targetSession: ChatSession) => {
-    if (!isMountedRef.current) return;
-    if (isFinalizingRef.current) return;
+  const finalizeSessionStream = useCallback(async (sessionId: number, persisted = false) => {
+    if (!isMountedRef.current || isFinalizingRef.current || streamingSessionIdRef.current !== sessionId) return;
     isFinalizingRef.current = true;
 
-    clearPendingRequest(targetSession.id);
+    clearPendingRequest(sessionId);
     stopPolling();
     setStreamPhase("FINALIZED");
 
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    if (!isMountedRef.current) return;
-    isStreamingRef.current = false;
-    streamingSessionIdRef.current = null;
-    await loadMessages(targetSession.id, true);
-    resetStreamingUi();
-    loadSessions();
-  };
+    try {
+      // SSE done can precede persistence. FINALIZED from polling already has the saved answer.
+      if (!persisted) await new Promise((resolve) => setTimeout(resolve, 500));
+      if (!isMountedRef.current || streamingSessionIdRef.current !== sessionId) return;
+      // AiChatPage needs both the session and the events to attach the ranking to the saved message.
+      if (activeSessionIdRef.current === sessionId) await loadMessagesRef.current(sessionId, true);
+      void loadSessionsRef.current();
+    } finally {
+      if (isMountedRef.current && streamingSessionIdRef.current === sessionId) resetStreamingUi();
+    }
+  }, [resetStreamingUi]);
 
   const startTypewriter = (targetSession: ChatSession) => {
     if (typewriterTimerRef.current) return;
@@ -197,7 +198,7 @@ export function useAiChatStream({
         if (current.length >= target.length) {
           if (streamCompletedRef.current) {
             typewriterTimerRef.current = null;
-            void finalizeSessionStream(targetSession);
+            void finalizeSessionStream(targetSession.id);
             shouldContinue = false;
           }
           return current;
@@ -230,7 +231,7 @@ export function useAiChatStream({
     const tick = async () => {
       try {
         const status = await aiService.getStreamStatus(sessionId, clientMessageId);
-        if (!isMountedRef.current) return;
+        if (!isMountedRef.current || getPendingRequest(sessionId) !== clientMessageId) return;
 
         if (!status) {
           nullStatusCount += 1;
@@ -254,14 +255,8 @@ export function useAiChatStream({
         }
 
         if (status.phase === "FINALIZED") {
-          clearPendingRequest(sessionId);
-          stopPolling();
-          resetStreamingUi();
-          if (activeSessionIdRef.current === sessionId) {
-            await loadMessagesRef.current(sessionId, true);
-            await loadSessionsRef.current();
-          }
-                return;
+          await finalizeSessionStream(sessionId, true);
+          return;
         }
 
         if (status.phase === "FAILED") {
@@ -307,7 +302,7 @@ export function useAiChatStream({
     pollTimerRef.current = window.setInterval(() => {
       void tick();
     }, 2500);
-  }, [t, resetStreamingUi, setMessages]);
+  }, [t, resetStreamingUi, setMessages, finalizeSessionStream]);
 
   const restorePendingRequest = useCallback((sessionId: number) => {
     const pendingId = getPendingRequest(sessionId);
@@ -377,6 +372,7 @@ export function useAiChatStream({
 
     clearTypewriter();
     setCurrentStreamMsg("");
+    toolEventsRef.current = [];
     setToolEvents([]);
     setExpandedThinking(null);
 
@@ -528,7 +524,7 @@ export function useAiChatStream({
       streamCompletedRef.current = true;
       if (isMountedRef.current && activeSessionIdRef.current === targetSession.id) {
         if (targetStreamTextRef.current.length === 0 || currentStreamMsg.length >= targetStreamTextRef.current.length) {
-          await finalizeSessionStream(targetSession);
+          await finalizeSessionStream(targetSession.id);
         }
       }
 
@@ -568,7 +564,8 @@ export function useAiChatStream({
       if (activeStreamControllerRef.current === controller) {
         activeStreamControllerRef.current = null;
       }
-      if (!targetStreamTextRef.current && isMountedRef.current) {
+      if (!targetStreamTextRef.current && isMountedRef.current && !isFinalizingRef.current
+        && streamingSessionIdRef.current === targetSession.id) {
         resetStreamingUi();
       }
     }

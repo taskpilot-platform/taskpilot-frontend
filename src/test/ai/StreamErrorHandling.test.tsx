@@ -46,6 +46,37 @@ afterEach(() => {
   localStorage.clear();
 });
 
+describe("Copilot completed tool events", () => {
+  it.each(["done", "poll"])("keeps the current session's tools available through the %s reload", async (via) => {
+    const event = { name: "recommendTaskAssignmentCandidates", result: '{"taskId":47,"candidates":[]}' };
+    vi.mocked(aiService.getStreamStatus).mockResolvedValue(via === "poll"
+      ? { sessionId: 15, clientMessageId: "request", phase: "FINALIZED", assistantMessageId: 17 }
+      : null);
+    vi.mocked(fetchEventSource).mockImplementation(async (_url, opts) => {
+      opts?.onmessage?.({ id: "", event: "tool", data: JSON.stringify(event), retry: undefined });
+      if (via === "done") {
+        opts?.onmessage?.({ id: "", event: "done", data: "ok", retry: undefined });
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    });
+    const loaded = vi.fn();
+    const { result } = renderHook(() => useAiChatStream({
+      activeSession: { id: 15, title: "test", createdAt: "", messageCount: 0 },
+      setActiveSession: vi.fn(), sessions: [], setSessions: vi.fn(), setMessages: vi.fn(),
+      loadMessages: async (sessionId, force) => {
+        await Promise.resolve();
+        loaded(sessionId, force, result.current.streamingSessionIdRef.current, result.current.toolEventsRef.current);
+      },
+      loadSessions: vi.fn(), accessToken: "jwt", t: tVi,
+    }));
+    await act(async () => { await result.current.sendMessage("Ai phù hợp nhất?"); });
+    expect(loaded).toHaveBeenCalledExactlyOnceWith(15, true, 15, [event]);
+    expect(result.current.streamingSessionIdRef.current).toBeNull();
+    expect(result.current.toolEventsRef.current).toEqual([]);
+  });
+});
+
 describe("Copilot SSE error handling, unclosed <think>, confirmation preservation & i18n", () => {
   it("renders a localized explanation for a persisted MISSING_TOOL reply instead of an empty bubble", () => {
     for (const [tFn, expected] of [
